@@ -1,0 +1,140 @@
+{{#restrict block=true section="config" level="admin"}}{{/restrict}}
+{{* Page de configuration, ouverte depuis Configuration → Extensions → Configurer *}}
+
+{{#form on="save"}}
+	{{if $_POST.compte_caisse|trim === '' || $_POST.compte_banque|trim === '' || $_POST.compte_manquant|trim === '' || $_POST.compte_excedent|trim === ''}}
+		{{:error message="Tous les comptes sont obligatoires."}}
+	{{/if}}
+	{{if $_POST.prefixe|trim === ''}}
+		{{:error message="Le préfixe de référence est obligatoire."}}
+	{{/if}}
+
+	{{* Liste des coupures nettoyée : on ignore les lignes vides ou cochées « Supprimer », et on réindexe *}}
+	{{:assign var="coupures" value=null}}
+	{{:assign n=0}}
+	{{#foreach from=$_POST.coupures item="c"}}
+		{{:assign v=$c.valeur|intval t=$c.taille|intval}}
+		{{if $v > 0 && !$c.supprimer}}
+			{{if $t < 1}}
+				{{:error message="La taille de paquet de la coupure %d doit être d'au moins 1."|args:$v}}
+			{{/if}}
+			{{:assign var="coupures.%d.valeur"|args:$n value=$v}}
+			{{:assign var="coupures.%d.taille"|args:$n value=$t}}
+			{{if $c.type == 'piece'}}
+				{{:assign var="coupures.%d.type"|args:$n value="piece"}}
+			{{else}}
+				{{:assign var="coupures.%d.type"|args:$n value="billet"}}
+			{{/if}}
+			{{:assign n="%d+1"|math:$n}}
+		{{/if}}
+	{{/foreach}}
+	{{if $n == 0}}
+		{{:error message="Il faut au moins une coupure."}}
+	{{/if}}
+
+	{{:save key="config" replace=true compte_caisse=$_POST.compte_caisse|trim compte_banque=$_POST.compte_banque|trim compte_manquant=$_POST.compte_manquant|trim compte_excedent=$_POST.compte_excedent|trim prefixe=$_POST.prefixe|trim coupures=$coupures asso_nom=$_POST.asso_nom|trim asso_adresse1=$_POST.asso_adresse1|trim asso_adresse2=$_POST.asso_adresse2|trim asso_email=$_POST.asso_email|trim asso_compte=$_POST.asso_compte|trim ville=$_POST.ville|trim}}
+
+	{{:save type="audit" action="configuration" commentaire="Caisse %s, banque %s, manquant %s, excédent %s, préfixe %s"|args:$_POST.compte_caisse:$_POST.compte_banque:$_POST.compte_manquant:$_POST.compte_excedent:$_POST.prefixe par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+
+	{{:redirect url="%sconfig.html?ok=1"|args:$module.url}}
+{{/form}}
+
+{{:admin_header title="Caisse espèces — Configuration"}}
+{{:include file="_nav.html" current="config"}}
+
+{{:form_errors}}
+{{if $_GET.ok}}
+	<p class="block confirm">Configuration enregistrée.</p>
+{{/if}}
+
+{{* Valeurs actuelles, ou valeurs par défaut au premier passage *}}
+{{:assign cfg=$module.config}}
+{{if !$cfg.compte_caisse}}
+	{{:assign var="cfg" compte_caisse="530" compte_banque="512A" compte_manquant="658" compte_excedent="758" prefixe="CAISSE-"}}
+{{/if}}
+{{* L'identité de l'association n'a pas de valeur par défaut : le nom de l'association Paheko est seulement proposé *}}
+{{if !$cfg.asso_nom}}
+	{{:assign var="cfg.asso_nom" value=$config.org_name}}
+{{/if}}
+{{if !$cfg.coupures}}
+	{{:assign var="cfg.coupures" value='[{"valeur":"10000","taille":"10","type":"billet"},{"valeur":"5000","taille":"10","type":"billet"},{"valeur":"1000","taille":"10","type":"billet"},{"valeur":"500","taille":"10","type":"billet"},{"valeur":"200","taille":"25","type":"piece"},{"valeur":"100","taille":"25","type":"piece"},{"valeur":"50","taille":"25","type":"piece"},{"valeur":"20","taille":"25","type":"piece"},{"valeur":"10","taille":"25","type":"piece"},{"valeur":"5","taille":"25","type":"piece"}]'|json_decode}}
+{{/if}}
+
+<form method="post" action="">
+	<fieldset>
+		<legend>Comptes</legend>
+		<dl>
+			<dt><label for="f_caisse">Compte de caisse</label></dt>
+			<dd><input type="text" name="compte_caisse" id="f_caisse" value="{{$cfg.compte_caisse}}" size="10" required /></dd>
+			<dt><label for="f_banque">Compte bancaire proposé pour les remises</label></dt>
+			<dd><input type="text" name="compte_banque" id="f_banque" value="{{$cfg.compte_banque}}" size="10" required /></dd>
+			<dt><label for="f_manquant">Compte d'écart de caisse : manquant</label></dt>
+			<dd><input type="text" name="compte_manquant" id="f_manquant" value="{{$cfg.compte_manquant}}" size="10" required /></dd>
+			<dt><label for="f_excedent">Compte d'écart de caisse : excédent</label></dt>
+			<dd><input type="text" name="compte_excedent" id="f_excedent" value="{{$cfg.compte_excedent}}" size="10" required /></dd>
+			<dt><label for="f_prefixe">Préfixe de la référence de pièce</label></dt>
+			<dd><input type="text" name="prefixe" id="f_prefixe" value="{{$cfg.prefixe}}" size="10" required /> <span class="help">Exemple : CAISSE- donne CAISSE-00001</span></dd>
+		</dl>
+	</fieldset>
+
+	<fieldset>
+		<legend>Identité de l'association (bordereau et justificatif)</legend>
+		<dl>
+			<dt><label for="f_asso_nom">Nom</label></dt>
+			<dd><input type="text" name="asso_nom" id="f_asso_nom" value="{{$cfg.asso_nom}}" size="50" required /></dd>
+			<dt><label for="f_asso_adresse1">Adresse (ligne 1)</label></dt>
+			<dd><input type="text" name="asso_adresse1" id="f_asso_adresse1" value="{{$cfg.asso_adresse1}}" size="50" /></dd>
+			<dt><label for="f_asso_adresse2">Adresse (ligne 2)</label></dt>
+			<dd><input type="text" name="asso_adresse2" id="f_asso_adresse2" value="{{$cfg.asso_adresse2}}" size="50" /></dd>
+			<dt><label for="f_asso_email">E-mail</label></dt>
+			<dd><input type="text" name="asso_email" id="f_asso_email" value="{{$cfg.asso_email}}" size="50" /></dd>
+			<dt><label for="f_asso_compte">Compte bancaire</label></dt>
+			<dd><input type="text" name="asso_compte" id="f_asso_compte" value="{{$cfg.asso_compte}}" size="50" /> <span class="help">Tel qu'imprimé sur le bordereau, ex. « CCP : 0000000X000 » ou un IBAN</span></dd>
+			<dt><label for="f_ville">Ville de signature</label></dt>
+			<dd><input type="text" name="ville" id="f_ville" value="{{$cfg.ville}}" size="20" /> <span class="help">« Fait à … le … » sur le justificatif</span></dd>
+		</dl>
+	</fieldset>
+
+	<fieldset>
+		<legend>Coupures suivies</legend>
+		<p class="help">Une ligne par billet ou pièce, de la plus grande à la plus petite. Choisissez « Supprimer » pour retirer une ligne ; la dernière ligne sert à en ajouter une. Taille de paquet : nombre d'unités par paquet déposé à la banque.</p>
+		<table class="list">
+			<thead><tr><th>Valeur (XPF)</th><th>Type</th><th>Taille de paquet</th><th>Supprimer</th></tr></thead>
+			<tbody>
+			{{#foreach from=$cfg.coupures key="i" item="c"}}
+				{{if $c.valeur}}
+				<tr>
+					<td><input type="number" min="1" step="1" name="coupures[{{$i}}][valeur]" value="{{$c.valeur}}" /></td>
+					<td>
+						<select name="coupures[{{$i}}][type]">
+							<option value="billet">Billet</option>
+							<option value="piece"{{if $c.type == 'piece'}} selected{{elseif !$c.type && $c.valeur < 500}} selected{{/if}}>Pièce</option>
+						</select>
+					</td>
+					<td><input type="number" min="1" step="1" name="coupures[{{$i}}][taille]" value="{{$c.taille}}" /></td>
+					<td><select name="coupures[{{$i}}][supprimer]"><option value="">Garder</option><option value="1">Supprimer</option></select></td>
+				</tr>
+				{{/if}}
+			{{/foreach}}
+				<tr>
+					<td><input type="number" min="1" step="1" name="coupures[nouvelle][valeur]" placeholder="Ajouter une coupure" /></td>
+					<td>
+						<select name="coupures[nouvelle][type]">
+							<option value="billet">Billet</option>
+							<option value="piece">Pièce</option>
+						</select>
+					</td>
+					<td><input type="number" min="1" step="1" name="coupures[nouvelle][taille]" placeholder="Taille" /></td>
+					<td></td>
+				</tr>
+			</tbody>
+		</table>
+	</fieldset>
+
+	<p class="submit">
+		{{:button type="submit" name="save" label="Enregistrer" shape="right" class="main"}}
+	</p>
+</form>
+
+{{:include file="_assets.html"}}
+{{:admin_footer}}

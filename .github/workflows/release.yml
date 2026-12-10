@@ -1,0 +1,34 @@
+name: Release
+
+# À chaque tag v*, construit le zip importable dans Paheko et le publie dans la release GitHub.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construire le zip du module
+        run: zip -r "caisse_especes-${GITHUB_REF_NAME}.zip" modules
+
+      - name: Extraire les notes de version du CHANGELOG
+        run: |
+          # Section du CHANGELOG dont le titre commence par « ## <tag> » suivi d'une espace, jusqu'à la section suivante
+          awk -v tag="## ${GITHUB_REF_NAME} " '
+            index($0, tag) == 1 { garder = 1; next }
+            /^## / && garder { exit }
+            garder { print }
+          ' CHANGELOG.md > notes.md
+
+      - name: Publier la release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: caisse_especes-${{ github.ref_name }}.zip
+          body_path: notes.md

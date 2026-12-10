@@ -1,0 +1,122 @@
+{{:admin_header title="Caisse espèces"}}
+{{:include file="_nav.html" current="tableau"}}
+
+{{if $_GET.ok}}
+	{{#load id=$_GET.ok type="mouvement"}}
+		{{if $statut == 'comptabilise'}}
+			<p class="block confirm">Mouvement n°{{$numero}} enregistré, écriture n°{{$id_ecriture}} ({{$ref_piece}}) créée en comptabilité.</p>
+		{{elseif $statut == 'erreur_envoi'}}
+			<p class="block error">Mouvement n°{{$numero}} enregistré, mais l'écriture n'a pas pu être créée (code HTTP {{$code_http}}) : {{$erreur}}</p>
+		{{else}}
+			<p class="block confirm">Mouvement n°{{$numero}} enregistré (sans écriture comptable).</p>
+		{{/if}}
+	{{/load}}
+{{/if}}
+
+{{if !$module.table}}
+	<p class="block alert">Aucun mouvement pour l'instant. Commencez par configurer le module, puis saisissez le mouvement d'ouverture avec le contenu actuel de la caisse.</p>
+{{else}}
+
+{{* Stock par coupure. Les tailles de paquet viennent de la configuration du module :
+   on construit une expression CASE à partir de la liste des coupures (valeurs converties en entiers). *}}
+{{:assign tailles=""}}
+{{#foreach from=$module.config.coupures item="c"}}
+	{{if $c.valeur|intval > 0}}
+		{{:assign v=$c.valeur|intval t=$c.taille|intval}}
+		{{if $t < 1}}{{:assign t=1}}{{/if}}
+		{{:assign tailles="%s WHEN %d THEN %d"|args:$tailles:$v:$t}}
+	{{/if}}
+{{/foreach}}
+{{if $tailles}}
+	{{:assign expr_taille="CASE CAST(j.key AS INTEGER)%s ELSE 1 END"|args:$tailles}}
+{{else}}
+	{{:assign expr_taille="1"}}
+{{/if}}
+{{:assign base="(SELECT CAST(j.key AS INTEGER) AS valeur, SUM(CAST(j.value AS INTEGER)) AS nb, %s AS taille FROM %s AS m, json_each(m.document, '$.detail') AS j WHERE json_extract(m.document, '$.type') = 'mouvement' GROUP BY j.key) AS s"|args:$expr_taille:$module.table}}
+
+<h2 class="ruler">État de la caisse</h2>
+<table class="list">
+	<thead>
+		<tr>
+			<th class="num">Coupure</th>
+			<th class="num">En caisse</th>
+			<th class="num">Montant</th>
+			<th class="num">Paquets déposables</th>
+			<th class="num">Montant déposable</th>
+			<th class="num">Fond de caisse (unités)</th>
+			<th class="num">Fond de caisse (montant)</th>
+		</tr>
+	</thead>
+	<tbody>
+	{{#sql select="valeur, nb, valeur * nb AS montant, taille, nb / taille AS paquets, (nb / taille) * taille * valeur AS a_deposer, nb % taille AS reste, (nb % taille) * valeur AS montant_reste" tables=$base where="nb != 0" order="valeur DESC"}}
+		<tr>
+			<th class="num">{{$valeur}}</th>
+			<td class="num">{{$nb}}</td>
+			<td class="num">{{$montant}}</td>
+			<td class="num">{{$paquets}} × {{$taille}}</td>
+			<td class="num">{{$a_deposer}}</td>
+			<td class="num">{{$reste}}</td>
+			<td class="num">{{$montant_reste}}</td>
+		</tr>
+	{{else}}
+		<tr><td colspan="7">La caisse est vide.</td></tr>
+	{{/sql}}
+	</tbody>
+	<tfoot>
+	{{#sql select="SUM(valeur * nb) AS total, SUM((nb / taille) * taille * valeur) AS total_depot, SUM((nb % taille) * valeur) AS total_reste" tables=$base}}
+		<tr>
+			<th>Total</th><td></td>
+			<td class="num"><strong>{{$total}}</strong></td>
+			<td></td>
+			<td class="num"><strong>{{$total_depot}}</strong></td>
+			<td></td>
+			<td class="num"><strong>{{$total_reste}}</strong></td>
+		</tr>
+	{{/sql}}
+	</tfoot>
+</table>
+
+<h2 class="ruler">Derniers mouvements</h2>
+<table class="list">
+	<thead><tr><th>N°</th><th>Date</th><th>Sens</th><th>Libellé</th><th>Compte</th><th class="num">Net</th><th>Écriture</th><th>Cohérence compta</th></tr></thead>
+	<tbody>
+	{{#load type="mouvement" order="id DESC" limit=30}}
+		{{:assign m_ref=$ref_piece m_ecriture=$id_ecriture}}
+		<tr>
+			<td><a href="{{$module.url}}mouvement.html?id={{$id}}">{{$numero}}</a></td>
+			<td>{{$date|date:'d/m/Y'}}</td>
+			<td>{{:include file="_sens.html" sens=$sens}}{{if $annule_par}} <em>(annulé par n°{{$annule_par}})</em>{{/if}}</td>
+			<td>{{$label}}</td>
+			<td>{{$compte}}</td>
+			<td class="num">{{$net}}</td>
+			<td>{{if $id_ecriture}}n°{{$id_ecriture}} ({{$ref_piece}}){{elseif $statut == 'erreur_envoi'}}<span class="ko">Erreur : {{$erreur}}</span>{{/if}}</td>
+			<td>
+			{{:assign sans_ecr=0}}
+			{{if $sens == 'ouverture' || $sens == 'monnaie'}}{{:assign sans_ecr=1}}{{/if}}
+			{{if $statut == 'sans_ecriture'}}{{:assign sans_ecr=1}}{{/if}}
+			{{if $annule_par}}
+				Annulé
+			{{elseif $sans_ecr}}
+				—
+			{{elseif !$m_ecriture}}
+				<span class="ko">Aucune écriture</span>
+			{{else}}
+				{{#transactions id=$m_ecriture}}
+					{{if $reference == $m_ref}}
+						<span class="ok">OK</span>
+					{{else}}
+						<span class="ko">Écriture n°{{$m_ecriture}} remplacée par une autre (pièce « {{$reference}} » au lieu de « {{$m_ref}} »)</span>
+					{{/if}}
+				{{else}}
+					<span class="ko">Écriture n°{{$m_ecriture}} supprimée</span>
+				{{/transactions}}
+			{{/if}}
+			</td>
+		</tr>
+	{{/load}}
+	</tbody>
+</table>
+{{/if}}
+
+{{:include file="_assets.html"}}
+{{:admin_footer}}

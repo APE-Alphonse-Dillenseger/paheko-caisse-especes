@@ -1,0 +1,166 @@
+{{* Justificatif de fonds d'une remise en banque, construit à partir du journal du compte de caisse dans Paheko.
+   Période : depuis le dépôt précédent (dernière écriture caisse → banque 51x), quel qu'en soit l'auteur.
+   Montants Paheko stockés en centimes : divisés par 100. *}}
+{{:assign cfg=$module.config}}
+
+{{* Enregistrement du texte de présentation d'un projet *}}
+{{#form on="texte"}}
+	{{:assign id_projet=$_POST.id_project|intval}}
+	{{:save key="projet_%d"|args:$id_projet type="texte_projet" id_project=$id_projet texte=$_POST.texte_projet|trim}}
+	{{:save type="audit" action="texte_projet" commentaire="Projet %d : %s"|args:$id_projet:$_POST.texte_projet par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+	{{:redirect url="%sjustificatif.html?id=%d"|args:$module.url:$_GET.id}}
+{{/form}}
+
+{{:assign mv_id=null}}
+{{if $module.table}}
+	{{#load id=$_GET.id type="mouvement"}}
+		{{:assign mv_id=$id mv_ref=$ref_piece mv_sens=$sens mv_deposant=$deposant mv_caisse=$compte_caisse mv_ecriture=$id_ecriture}}
+	{{/load}}
+{{/if}}
+
+{{* Écriture de la remise (T) *}}
+{{:assign t_id=null}}
+{{if $mv_ecriture}}
+	{{#sql select="id, date, id_year" tables="acc_transactions" where="id = %d"|args:$mv_ecriture}}
+		{{:assign t_id=$id t_date=$date t_year=$id_year}}
+	{{/sql}}
+{{/if}}
+
+{{if $t_id}}
+	{{* Lignes du compte de caisse, et conditions « avant la remise » *}}
+	{{:assign filtre_caisse="l.id_account IN (SELECT id FROM acc_accounts WHERE code = :caisse)"}}
+	{{:assign avant_t="(t.date < (SELECT date FROM acc_transactions WHERE id = %d) OR (t.date = (SELECT date FROM acc_transactions WHERE id = %d) AND t.id < %d))"|args:$t_id:$t_id:$t_id}}
+
+	{{* Dépôt précédent (P) : dernière écriture avant T qui crédite la caisse et débite un compte 51x *}}
+	{{:assign p_id=null p_date=null p_year=null}}
+	{{#sql select="t.id, t.date, t.id_year" tables="acc_transactions AS t" where="%s AND EXISTS (SELECT 1 FROM acc_transactions_lines AS l WHERE l.id_transaction = t.id AND %s AND l.credit > 0) AND EXISTS (SELECT 1 FROM acc_transactions_lines AS l2 INNER JOIN acc_accounts AS a2 ON a2.id = l2.id_account WHERE l2.id_transaction = t.id AND a2.code LIKE '51%%' AND l2.debit > 0)"|args:$avant_t:$filtre_caisse :caisse=$mv_caisse order="t.date DESC, t.id DESC" limit=1}}
+		{{:assign p_id=$id p_date=$date p_year=$id_year}}
+	{{/sql}}
+
+	{{* La période est calculée dans l'exercice de la remise. Si le dépôt précédent est dans un exercice antérieur,
+	   elle part du début de l'exercice (balance d'ouverture comprise). *}}
+	{{:assign meme_exercice=0}}
+	{{if $p_id && $p_year == $t_year}}
+		{{:assign meme_exercice=1}}
+	{{/if}}
+	{{if $meme_exercice}}
+		{{:assign apres_p="(t.date > (SELECT date FROM acc_transactions WHERE id = %d) OR (t.date = (SELECT date FROM acc_transactions WHERE id = %d) AND t.id > %d))"|args:$p_id:$p_id:$p_id}}
+		{{:assign jusqua_p="(t.date < (SELECT date FROM acc_transactions WHERE id = %d) OR (t.date = (SELECT date FROM acc_transactions WHERE id = %d) AND t.id <= %d))"|args:$p_id:$p_id:$p_id}}
+	{{else}}
+		{{:assign apres_p="1" jusqua_p="0"}}
+	{{/if}}
+
+	{{* Solde de caisse au dépôt précédent *}}
+	{{:assign solde_debut=0}}
+	{{#sql select="COALESCE(SUM(l.debit - l.credit), 0) / 100 AS s" tables="acc_transactions_lines AS l INNER JOIN acc_transactions AS t ON t.id = l.id_transaction" where="%s AND t.id_year = %d AND %s"|args:$filtre_caisse:$t_year:$jusqua_p :caisse=$mv_caisse}}
+		{{:assign solde_debut=$s}}
+	{{/sql}}
+
+	{{* Lignes de la période, avec le projet analytique de la ligne de contrepartie *}}
+	{{:assign base_lignes="(SELECT t.id AS id_t, t.date AS date, t.label AS libelle, (l.debit - l.credit) / 100 AS montant, COALESCE((SELECT MAX(l2.id_project) FROM acc_transactions_lines AS l2 WHERE l2.id_transaction = t.id AND l2.id != l.id), 0) AS projet FROM acc_transactions_lines AS l INNER JOIN acc_transactions AS t ON t.id = l.id_transaction WHERE %s AND t.id_year = %d AND %s AND %s) AS x"|args:$filtre_caisse:$t_year:$apres_p:$avant_t}}
+
+	{{:assign mouvements_periode=0}}
+	{{#sql select="COALESCE(SUM(montant), 0) AS s" tables=$base_lignes :caisse=$mv_caisse}}
+		{{:assign mouvements_periode=$s}}
+	{{/sql}}
+	{{:assign solde_avant="%d+%d"|math:$solde_debut:$mouvements_periode}}
+
+	{{:assign remise=0}}
+	{{#sql select="COALESCE(SUM(l.credit - l.debit), 0) / 100 AS s" tables="acc_transactions_lines AS l" where="l.id_transaction = %d AND %s"|args:$t_id:$filtre_caisse :caisse=$mv_caisse}}
+		{{:assign remise=$s}}
+	{{/sql}}
+	{{:assign solde_apres="%d-%d"|math:$solde_avant:$remise}}
+{{/if}}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Justificatif de dépôt {{$mv_ref}}</title>
+<style>
+	@page { size: A4; margin: 15mm; }
+	body { font-family: Arial, sans-serif; font-size: 10.5pt; color: #000; max-width: 180mm; margin: 0 auto; }
+	h1 { font-size: 20pt; margin: 0 0 2mm 0; }
+	.sous-titre { font-size: 13pt; color: #444; margin: 0 0 6mm 0; }
+	h2 { font-size: 13pt; border-bottom: 1px solid #000; margin: 7mm 0 2mm 0; }
+	table { width: 100%; border-collapse: collapse; margin: 2mm 0; }
+	th, td { border-bottom: 1px solid #ccc; padding: 1mm 2mm; text-align: left; }
+	td.num, th.num { text-align: right; white-space: nowrap; }
+	.soldes td { border: none; padding: 0.5mm 2mm; }
+	.total td { font-weight: bold; border-top: 1px solid #000; }
+	.texte { font-style: italic; margin: 1mm 0; }
+	.signature { margin-top: 10mm; }
+	.ecran { background: #f4f4f4; border: 1px solid #ccc; padding: 2mm; margin: 2mm 0; }
+	.alerte { border: 1px solid #a00; padding: 2mm; margin: 3mm 0; }
+	@media print { .ecran { display: none; } }
+</style>
+</head>
+<body>
+{{if !$mv_id || $mv_sens != 'remise'}}
+	<p>Ce document n'existe que pour une remise en banque.</p>
+{{elseif !$t_id}}
+	<p>L'écriture de cette remise est introuvable en comptabilité : recréez-la depuis la fiche du mouvement avant de générer le justificatif.</p>
+{{else}}
+	<div class="ecran"><button onclick="window.print()">Imprimer ou enregistrer en PDF</button> Les cadres gris ne s'impriment pas.</div>
+
+	<h1>Justificatif de dépôt {{$cfg.asso_nom}}</h1>
+	<p class="sous-titre">Dépôt de {{$remise}} XPF réalisé le {{$t_date|date:'d/m/Y'}} (référence {{$mv_ref}})</p>
+
+	<h2>Journal du compte caisse ({{$mv_caisse}})</h2>
+	{{if $meme_exercice}}
+		<p>Extrait du journal de caisse depuis le {{$p_date|date:'d/m/Y'}}, date du dépôt précédent.</p>
+	{{else}}
+		<p>Extrait du journal de caisse depuis le début de l'exercice{{if $p_id}} (le dépôt précédent, du {{$p_date|date:'d/m/Y'}}, appartient à l'exercice antérieur){{/if}}.</p>
+	{{/if}}
+	<table class="soldes">
+		<tr><td>Solde de caisse {{if $meme_exercice}}au {{$p_date|date:'d/m/Y'}}, après le dépôt précédent{{else}}en début de période{{/if}}</td><td class="num">{{$solde_debut}} XPF</td></tr>
+		<tr><td>Mouvements de la période</td><td class="num">{{$mouvements_periode}} XPF</td></tr>
+		<tr><td>Solde au {{$t_date|date:'d/m/Y'}} avant remise</td><td class="num">{{$solde_avant}} XPF</td></tr>
+		<tr><td>Montant de la remise</td><td class="num">{{$remise}} XPF</td></tr>
+		<tr class="total"><td>Solde de caisse après remise</td><td class="num">{{$solde_apres}} XPF</td></tr>
+	</table>
+
+	{{* Une partie par projet analytique ; les lignes sans projet en dernier *}}
+	{{#sql select="projet, SUM(montant) AS total, SUM(CASE WHEN montant > 0 THEN montant ELSE 0 END) AS entrees, SUM(CASE WHEN montant < 0 THEN montant ELSE 0 END) AS sorties" tables=$base_lignes :caisse=$mv_caisse group="projet" order="projet = 0, projet"}}
+		{{:assign g_projet=$projet g_total=$total g_entrees=$entrees g_sorties=$sorties g_nom="Sans projet analytique" g_texte=""}}
+		{{if $g_projet}}
+			{{#sql select="code, label" tables="acc_projects" where="id = %d"|args:$g_projet}}
+				{{:assign g_nom="%s — %s"|args:$code:$label}}
+			{{/sql}}
+		{{/if}}
+		{{#load key="projet_%d"|args:$g_projet}}
+			{{:assign g_texte=$texte}}
+		{{/load}}
+
+		<h2>{{$g_nom}}</h2>
+		{{if $g_texte}}<p class="texte">{{$g_texte|escape|nl2br}}</p>{{/if}}
+		<form method="post" action="{{$module.url}}justificatif.html?id={{$mv_id}}" class="ecran">
+			<input type="hidden" name="id_project" value="{{$g_projet}}" />
+			<label>Texte de présentation : <input type="text" name="texte_projet" value="{{$g_texte}}" size="70" placeholder="Ex. : tarifs, numéro d'autorisation…" /></label>
+			{{:button type="submit" name="texte" label="Enregistrer"}}
+		</form>
+		<table>
+			<thead><tr><th>Date</th><th>Libellé</th><th class="num">Montant</th></tr></thead>
+			<tbody>
+			{{#sql select="date, libelle, montant" tables=$base_lignes :caisse=$mv_caisse where="projet = %d"|args:$g_projet order="date, id_t"}}
+				<tr><td>{{$date|date:'d/m/Y'}}</td><td>{{$libelle}}</td><td class="num">{{$montant}}</td></tr>
+			{{/sql}}
+			</tbody>
+			<tfoot>
+				{{if $g_sorties}}
+				<tr><td></td><td>Entrées</td><td class="num">{{$g_entrees}}</td></tr>
+				<tr><td></td><td>Sorties</td><td class="num">{{$g_sorties}}</td></tr>
+				{{/if}}
+				<tr class="total"><td></td><td>Solde du projet sur la période</td><td class="num">{{if $g_total > 0}}+{{/if}}{{$g_total}} XPF</td></tr>
+			</tfoot>
+		</table>
+	{{else}}
+		<p>Aucun mouvement de caisse sur la période.</p>
+	{{/sql}}
+
+	<p class="signature">
+		Fait à {{$cfg.ville}} le {{$t_date|date:'d/m/Y'}}<br />
+		{{$mv_deposant}}, mandataire sur le compte
+	</p>
+{{/if}}
+</body>
+</html>

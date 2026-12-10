@@ -1,0 +1,16 @@
+{{* Barre de navigation commune. Paramètre : current = tableau | saisie | modeles | audit *}}
+<nav class="tabs">
+	<ul>
+		<li{{if $current == 'tableau'}} class="current"{{/if}}><a href="{{$module.url}}">État de la caisse</a></li>
+		<li{{if $current == 'saisie'}} class="current"{{/if}}><a href="{{$module.url}}saisie.html">Nouveau mouvement</a></li>
+		<li{{if $current == 'modeles'}} class="current"{{/if}}><a href="{{$module.url}}modeles.html">Modèles de saisie</a></li>
+		<li{{if $current == 'audit'}} class="current"{{/if}}><a href="{{$module.url}}audit.html">Journal d'audit</a></li>
+		{{#restrict section="config" level="admin"}}
+		<li{{if $current == 'config'}} class="current"{{/if}}><a href="{{$module.url}}config.html">Configuration</a></li>
+		{{/restrict}}
+	</ul>
+</nav>
+
+{{if !$module.config.compte_caisse}}
+	<p class="block alert">Le module n'est pas encore configuré : ouvrez l'onglet <a href="{{$module.url}}config.html">Configuration</a>, puis enregistrez.</p>
+{{/if}}

@@ -1,0 +1,107 @@
+{{* Styles et script du module, intégrés directement dans la page (les fichiers statiques du module ne sont pas servis) *}}
+<style>
+.coupures input[type="number"] {
+	width: 6em;
+	text-align: right;
+}
+.coupures th, .list td.num, .list th.num {
+	text-align: right;
+}
+#total {
+	font-weight: bold;
+	font-size: 1.2em;
+}
+.ok { color: darkgreen; font-weight: bold; }
+.ko { color: darkred; font-weight: bold; }
+
+/* Les blocs masqués selon le sens doivent rester masqués malgré les styles de Paheko */
+[hidden] { display: none !important; }
+.coupures input.depassement { border-color: darkred; background: #fdd; }
+</style>
+<script>
+// Confort de saisie : affichage des champs selon le sens, total net en direct,
+// libellé construit depuis le modèle. Les contrôles qui comptent sont refaits côté serveur.
+(function () {
+	var fmt = new Intl.NumberFormat('fr-FR');
+
+	// --- Affichage des blocs selon le sens (pages de saisie et des modèles)
+	// Un élément portant data-pour-sens="entree sortie" n'est visible que pour ces sens.
+	function appliquerSens(selectSens) {
+		var sens = selectSens.value;
+		selectSens.form.querySelectorAll('[data-pour-sens]').forEach(function (el) {
+			el.hidden = el.dataset.pourSens.split(' ').indexOf(sens) === -1;
+		});
+		if (typeof recalculer === 'function') recalculer();
+	}
+
+	var recalculer = null;
+
+	document.querySelectorAll('select[data-sens-blocs]').forEach(function (selectSens) {
+		selectSens.addEventListener('change', function () { appliquerSens(selectSens); });
+	});
+
+	// --- Page de saisie
+	var form = document.getElementById('saisie');
+	if (form) {
+		recalculer = function () {
+			var total = 0;
+			form.querySelectorAll('tr[data-valeur]').forEach(function (tr) {
+				var valeur = parseInt(tr.dataset.valeur, 10);
+				var entre = parseInt(tr.querySelector('.entre').value, 10) || 0;
+				var sort = parseInt(tr.querySelector('.sort').value, 10) || 0;
+				var net = (entre - sort) * valeur;
+				// Signale une sortie supérieure à ce que contient la caisse (entrées de la même coupure comprises)
+				var dispo = parseInt(tr.dataset.stock, 10) || 0;
+				tr.querySelector('.sort').classList.toggle('depassement', sort > dispo + entre);
+				total += net;
+				tr.querySelector('.ligne').textContent = net ? (net > 0 ? '+' : '') + fmt.format(net) : '';
+			});
+			var sens = document.getElementById('f_sens').value;
+			var attendu = { entree: total > 0, ouverture: total > 0, sortie: total < 0, remise: total < 0, monnaie: total === 0 }[sens];
+			var cellule = document.getElementById('total');
+			cellule.textContent = (total > 0 ? '+' : '') + fmt.format(total) + ' XPF';
+			cellule.className = 'num ' + (attendu ? 'ok' : 'ko');
+		};
+		form.addEventListener('input', recalculer);
+
+		// Remise : préremplit la colonne « Sort » avec tous les paquets déposables
+		var boutonDepot = document.getElementById('remplir_depot');
+		if (boutonDepot) {
+			boutonDepot.addEventListener('click', function () {
+				form.querySelectorAll('tr[data-valeur]').forEach(function (tr) {
+					var depot = parseInt(tr.dataset.depot, 10) || 0;
+					tr.querySelector('.entre').value = '';
+					tr.querySelector('.sort').value = depot ? depot : '';
+				});
+				recalculer();
+			});
+		}
+
+		// Choisir un modèle recharge la page : le serveur préremplit sens, compte, projet et origine
+		var selectModele = document.getElementById('f_modele');
+		selectModele.addEventListener('change', function () {
+			var url = selectModele.dataset.url;
+			window.location.href = selectModele.value ? url + '?modele=' + encodeURIComponent(selectModele.value) : url;
+		});
+
+		// Libellé construit à partir du format du modèle
+		var champDate = document.getElementById('f_date');
+		var champComplement = document.getElementById('f_complement');
+		var champLibelle = document.getElementById('f_label');
+		function construireLibelle() {
+			var opt = selectModele.selectedOptions[0];
+			if (!opt || !opt.dataset.libelle) return;
+			var date = champDate.value ? champDate.value.split('-').reverse().slice(0, 2).join('/') : '';
+			champLibelle.value = opt.dataset.libelle
+				.split('{date}').join(date)
+				.split('{complement}').join(champComplement.value.trim())
+				.trim();
+		}
+		champDate.addEventListener('change', construireLibelle);
+		champComplement.addEventListener('input', construireLibelle);
+		if (!champLibelle.value) construireLibelle();
+	}
+
+	document.querySelectorAll('select[data-sens-blocs]').forEach(appliquerSens);
+})();
+</script>

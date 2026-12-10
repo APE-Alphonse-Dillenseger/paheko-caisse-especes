@@ -1,0 +1,90 @@
+{{* Bordereau de dépôt d'espèces, page autonome prévue pour l'impression (ou l'enregistrement en PDF) *}}
+{{:assign cfg=$module.config}}
+{{:assign mv_id=null}}
+{{if $module.table}}
+	{{#load id=$_GET.id type="mouvement"}}
+		{{:assign mv_id=$id mv_numero=$numero mv_ref=$ref_piece mv_date=$date mv_sens=$sens mv_deposant=$deposant mv_detail=$detail mv_total=$total}}
+	{{/load}}
+{{/if}}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<title>Bordereau de dépôt d'espèces {{$mv_ref}}</title>
+<style>
+	@page { size: A4; margin: 15mm; }
+	body { font-family: "Times New Roman", serif; font-size: 12pt; color: #000; max-width: 120mm; margin: 0 auto; }
+	.entete p { margin: 0 0 2mm 0; font-size: 13pt; }
+	h1 { text-align: center; font-style: italic; text-decoration: underline; font-size: 24pt; margin: 8mm 0 2mm 0; }
+	.ref { text-align: center; margin-bottom: 6mm; }
+	table { width: 100%; border-collapse: collapse; margin-bottom: 5mm; }
+	th, td { border: 1px dotted #000; padding: 1.5mm 2mm; }
+	thead th, tr.sous-total th, tr.sous-total td, tr.total th, tr.total td { background: #ddd; border: 1px solid #000; font-weight: bold; text-align: left; }
+	td.num, th.num { text-align: right; }
+	.signature { border: 1px solid #000; height: 30mm; display: flex; justify-content: space-between; padding: 2mm; }
+	.signature span { text-decoration: underline; }
+	.actions { text-align: center; margin: 5mm 0; }
+	@media print { .actions { display: none; } }
+</style>
+</head>
+<body>
+{{if !$mv_id || $mv_sens != 'remise'}}
+	<p>Ce document n'existe que pour une remise en banque.</p>
+{{else}}
+	<div class="actions"><button onclick="window.print()">Imprimer ou enregistrer en PDF</button></div>
+
+	<div class="entete">
+		<p>{{$cfg.asso_nom}}</p>
+		{{if $cfg.asso_adresse1}}<p>{{$cfg.asso_adresse1}}</p>{{/if}}
+		{{if $cfg.asso_adresse2}}<p>{{$cfg.asso_adresse2}}</p>{{/if}}
+		{{if $cfg.asso_email}}<p><strong>{{$cfg.asso_email}}</strong></p>{{/if}}
+		{{if $cfg.asso_compte}}<p>{{$cfg.asso_compte}}</p>{{/if}}
+	</div>
+
+	<h1>DÉPÔT D'ESPÈCES</h1>
+	<p class="ref">Du {{$mv_date|date:'d/m/Y'}} — référence {{$mv_ref}}</p>
+
+	{{* Deux tableaux : pièces puis billets, dans l'ordre de la configuration. Les quantités de la remise sont négatives dans le détail (sorties de caisse). *}}
+	{{:assign total_general=0}}
+	{{:assign var="types_coupure" value='["piece","billet"]'|json_decode}}
+	{{#foreach from=$types_coupure item="type_coupure"}}
+		{{:assign sous_total=0}}
+		<table>
+			<thead><tr><th>{{if $type_coupure == 'piece'}}PIÈCES{{else}}BILLETS{{/if}}</th><th class="num">NOMBRE</th><th class="num">MONTANT</th></tr></thead>
+			<tbody>
+			{{#foreach from=$cfg.coupures item="c"}}
+				{{:assign type_c="billet"}}
+				{{if $c.type == 'piece'}}{{:assign type_c="piece"}}{{/if}}
+				{{if $type_c == $type_coupure}}
+					{{:assign nb=0}}
+					{{:assign var="nb" from="mv_detail.%s"|args:$c.valeur}}
+					{{:assign nb="0-%d"|math:$nb}}
+					{{:assign montant="%d*%d"|math:$nb:$c.valeur}}
+					{{:assign sous_total="%d+%d"|math:$sous_total:$montant}}
+					<tr>
+						<td class="num">{{$c.valeur}}</td>
+						<td class="num">{{if $nb}}{{$nb}}{{/if}}</td>
+						<td class="num">{{if $nb}}{{$montant}}{{/if}}</td>
+					</tr>
+				{{/if}}
+			{{/foreach}}
+			<tr class="sous-total"><th>SOUS TOTAL</th><td></td><td class="num">{{$sous_total}}</td></tr>
+			</tbody>
+		</table>
+		{{:assign total_general="%d+%d"|math:$total_general:$sous_total}}
+	{{/foreach}}
+
+	<table>
+		<tr class="total"><th>TOTAL</th><td></td><td class="num">{{$total_general}}</td></tr>
+	</table>
+	{{if $total_general != $mv_total}}
+		<p><strong>Attention :</strong> le total des coupures ({{$total_general}}) diffère du montant de la remise ({{$mv_total}}). Vérifiez le type des coupures dans la configuration.</p>
+	{{/if}}
+
+	<div class="signature">
+		<div><span>Nom du déposant</span><br />{{$mv_deposant}}</div>
+		<div><span>OPT</span></div>
+	</div>
+{{/if}}
+</body>
+</html>

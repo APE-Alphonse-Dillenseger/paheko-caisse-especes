@@ -1,0 +1,376 @@
+{{* Saisie d'un mouvement : entrée, sortie, remise en banque ou ouverture *}}
+{{:assign cfg=$module.config}}
+
+{{* Une ouverture n'est possible que tant qu'aucun mouvement n'existe *}}
+{{:assign deja_mouvements=0}}
+{{if $module.table}}
+	{{#load type="mouvement" limit=1}}
+		{{:assign deja_mouvements=1}}
+	{{/load}}
+{{/if}}
+
+{{#form on="save"}}
+	{{if !$cfg.compte_caisse}}
+		{{:error message="Le module doit d'abord être configuré."}}
+	{{/if}}
+	{{if !$_POST.id_year}}
+		{{:error message="Choisissez un exercice comptable."}}
+	{{/if}}
+	{{if $_POST.label|trim === ''}}
+		{{:error message="Le libellé est obligatoire."}}
+	{{/if}}
+
+	{{:assign sens=$_POST.sens}}
+	{{* Chaque sens a son propre sélecteur de compte natif Paheko ; il renvoie [id du compte => libellé] *}}
+	{{:assign prefixe_compte=null selection=null}}
+	{{if $sens == 'entree'}}
+		{{:assign prefixe_compte="7%" selection=$_POST.compte_entree}}
+	{{elseif $sens == 'sortie'}}
+		{{:assign prefixe_compte="6%" selection=$_POST.compte_sortie}}
+	{{elseif $sens == 'remise'}}
+		{{:assign prefixe_compte="51%" selection=$_POST.compte_remise}}
+		{{if $_POST.deposant|trim === ''}}
+			{{:error message="Indiquez le nom du déposant."}}
+		{{/if}}
+	{{elseif $sens == 'monnaie' || $sens == 'ouverture'}}
+		{{if $sens == 'ouverture' && $deja_mouvements}}
+			{{:error message="L'ouverture n'est possible que pour le premier mouvement de la caisse."}}
+		{{/if}}
+	{{else}}
+		{{:error message="Sens de mouvement inconnu."}}
+	{{/if}}
+
+	{{* Le compte doit exister et correspondre au sens *}}
+	{{:assign compte=null compte_id=null compte_libelle=null}}
+	{{if $prefixe_compte}}
+		{{#foreach from=$selection key="id_selectionne"}}
+			{{:assign compte_id=$id_selectionne}}
+		{{/foreach}}
+		{{if !$compte_id}}
+			{{:error message="Choisissez le compte de contrepartie."}}
+		{{/if}}
+		{{#sql select="a.code, a.label" tables="acc_accounts AS a" where="a.id = :id AND a.code LIKE :prefixe" :id=$compte_id :prefixe=$prefixe_compte}}
+			{{:assign compte=$code compte_libelle=$label}}
+		{{/sql}}
+		{{if !$compte}}
+			{{:error message="Le compte choisi ne correspond pas au sens du mouvement."}}
+		{{/if}}
+	{{/if}}
+
+	{{if $sens == 'entree'}}
+		{{:assign ecr_type="REVENUE" ecr_debit=$cfg.compte_caisse ecr_credit=$compte}}
+	{{elseif $sens == 'sortie'}}
+		{{:assign ecr_type="EXPENSE" ecr_debit=$compte ecr_credit=$cfg.compte_caisse}}
+	{{elseif $sens == 'remise'}}
+		{{:assign ecr_type="TRANSFER" ecr_debit=$compte ecr_credit=$cfg.compte_caisse}}
+	{{/if}}
+
+	{{* Coupures acceptées : uniquement celles de la configuration *}}
+	{{:assign var="coupures_autorisees" value=null}}
+	{{#foreach from=$cfg.coupures item="c"}}
+		{{if $c.valeur|intval > 0}}
+			{{:assign var="coupures_autorisees.%d"|args:$c.valeur value=1}}
+		{{/if}}
+	{{/foreach}}
+	{{#foreach from=$_POST.entre key="valeur"}}
+		{{:assign autorisee=0}}
+		{{:assign var="autorisee" from="coupures_autorisees.%s"|args:$valeur}}
+		{{if !$autorisee}}
+			{{:error message="Coupure inconnue : %s."|args:$valeur}}
+		{{/if}}
+	{{/foreach}}
+	{{#foreach from=$_POST.sort key="valeur"}}
+		{{:assign autorisee=0}}
+		{{:assign var="autorisee" from="coupures_autorisees.%s"|args:$valeur}}
+		{{if !$autorisee}}
+			{{:error message="Coupure inconnue : %s."|args:$valeur}}
+		{{/if}}
+	{{/foreach}}
+
+	{{* Détail net par coupure : unités entrées moins unités sorties (positif = entre en caisse) *}}
+	{{:assign var="detail" value=null}}
+	{{:assign nb_sorties=0}}
+	{{#foreach from=$_POST.entre key="valeur" item="nb"}}
+		{{:assign n=$nb|intval}}
+		{{if $n < 0}}
+			{{:error message="Les quantités saisies doivent être positives : utilisez la colonne « Sort de caisse »."}}
+		{{/if}}
+		{{if $n != 0}}
+			{{:assign var="detail.%s"|args:$valeur value=$n}}
+		{{/if}}
+	{{/foreach}}
+	{{#foreach from=$_POST.sort key="valeur" item="nb"}}
+		{{:assign n=$nb|intval}}
+		{{if $n < 0}}
+			{{:error message="Les quantités saisies doivent être positives."}}
+		{{/if}}
+		{{if $n != 0}}
+			{{:assign nb_sorties=1}}
+			{{:assign var="deja" from="detail.%s"|args:$valeur}}
+			{{:assign var="detail.%s"|args:$valeur value="%d-%d"|math:$deja:$n}}
+		{{/if}}
+	{{/foreach}}
+
+	{{* Montant net et contrôle du stock pour chaque coupure qui diminue *}}
+	{{:assign net=0 lignes=0}}
+	{{#foreach from=$detail key="valeur" item="n"}}
+		{{if $n != 0}}
+			{{:assign lignes=1}}
+		{{/if}}
+		{{:assign net="%d+%d*%d"|math:$net:$valeur:$n}}
+		{{if $n < 0}}
+			{{:assign stock=0}}
+			{{if $module.table}}
+				{{#sql select="COALESCE(SUM(CAST(j.value AS INTEGER)), 0) AS s" tables="%s AS m, json_each(m.document, '$.detail') AS j"|args:$module.table where="json_extract(m.document, '$.type') = 'mouvement' AND CAST(j.key AS INTEGER) = :coupure" :coupure=$valeur|intval}}
+					{{:assign stock=$s}}
+				{{/sql}}
+			{{/if}}
+			{{:assign reste="%d+%d"|math:$stock:$n}}
+			{{if $reste < 0}}
+				{{:error message="Pas assez de coupures de %s en caisse : %d disponibles."|args:$valeur:$stock}}
+			{{/if}}
+		{{/if}}
+	{{/foreach}}
+
+	{{* Cohérence entre le sens et le montant net *}}
+	{{if !$lignes}}
+		{{:error message="Saisissez au moins une coupure."}}
+	{{/if}}
+	{{if $sens == 'entree' || $sens == 'ouverture'}}
+		{{if $net <= 0}}
+			{{:error message="Pour une entrée, la caisse doit augmenter : le total net est de %d XPF."|args:$net}}
+		{{/if}}
+	{{/if}}
+	{{if $sens == 'ouverture' && $nb_sorties}}
+		{{:error message="Une ouverture ne contient que des coupures qui entrent en caisse."}}
+	{{/if}}
+	{{if $sens == 'sortie' || $sens == 'remise'}}
+		{{if $net >= 0}}
+			{{:error message="Pour une sortie ou une remise, la caisse doit diminuer : le total net est de %d XPF."|args:$net}}
+		{{/if}}
+	{{/if}}
+	{{if $sens == 'monnaie' && $net != 0}}
+		{{:error message="Un change de monnaie doit avoir un total net nul : écart de %d XPF."|args:$net}}
+	{{/if}}
+
+	{{* Montant de l'écriture : valeur absolue du net *}}
+	{{if $net < 0}}
+		{{:assign total="0-%d"|math:$net}}
+	{{else}}
+		{{:assign total=$net}}
+	{{/if}}
+
+	{{* Numéro métier et référence de pièce *}}
+	{{:assign numero=1}}
+	{{if $module.table}}
+		{{#sql select="COALESCE(MAX(CAST(json_extract(document, '$.numero') AS INTEGER)), 0) + 1 AS suivant" tables=$module.table where="json_extract(document, '$.type') = 'mouvement'"}}
+			{{:assign numero=$suivant}}
+		{{/sql}}
+	{{/if}}
+	{{:assign ref_piece="%s%05d"|args:$cfg.prefixe:$numero}}
+
+	{{* Envoi direct en comptabilité, sauf pour l'ouverture et le change de monnaie *}}
+	{{:assign statut="sans_ecriture" id_ecriture=null erreur=null code=null}}
+	{{if $prefixe_compte}}
+		{{if $_POST.id_project && $sens != 'remise'}}
+			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type=$ecr_type date=$_POST.date|date:'d/m/Y' label=$_POST.label|trim amount=$total debit=$ecr_debit credit=$ecr_credit id_project=$_POST.id_project reference=$ref_piece notes="Créée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+		{{else}}
+			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type=$ecr_type date=$_POST.date|date:'d/m/Y' label=$_POST.label|trim amount=$total debit=$ecr_debit credit=$ecr_credit reference=$ref_piece notes="Créée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+		{{/if}}
+		{{if $result.id}}
+			{{:assign statut="comptabilise" id_ecriture=$result.id}}
+		{{else}}
+			{{:assign statut="erreur_envoi" erreur=$result.error}}
+		{{/if}}
+	{{/if}}
+
+	{{:save type="mouvement" numero=$numero ref_piece=$ref_piece date=$_POST.date sens=$sens label=$_POST.label|trim compte=$compte compte_id=$compte_id compte_libelle=$compte_libelle compte_caisse=$cfg.compte_caisse id_year=$_POST.id_year id_project=$_POST.id_project id_modele=$_POST.id_modele origine=$_POST.origine deposant=$_POST.deposant|trim detail=$detail total=$total net=$net statut=$statut id_ecriture=$id_ecriture erreur=$erreur code_http=$code saisi_par=$logged_user.id saisi_le=$now|date:'Y-m-d H:i:s' assign_new_id="new_id"}}
+
+	{{:save type="audit" action="creation" id_mouvement=$new_id numero=$numero statut=$statut id_ecriture=$id_ecriture erreur=$erreur commentaire="%s %s : net %d XPF"|args:$sens:$_POST.label:$net par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+
+	{{:redirect url="%s?ok=%d"|args:$module.url:$new_id}}
+{{/form}}
+
+{{:admin_header title="Caisse espèces — Nouveau mouvement"}}
+{{:include file="_nav.html" current="saisie"}}
+
+{{:form_errors}}
+
+{{* Préremplissage : compte bancaire configuré pour les remises, puis modèle choisi (?modele=) *}}
+{{:assign p_sens="entree" p_projet="" p_origine="evenement" p_modele="" p_compte_id=null}}
+{{:assign var="def_entree" value=null}}
+{{:assign var="def_sortie" value=null}}
+{{:assign var="def_remise" value=null}}
+{{#sql select="id, code, label" tables="acc_accounts" where="code = :code" :code=$cfg.compte_banque order="id DESC" limit=1}}
+	{{:assign var="def_remise.%d"|args:$id value="%s — %s"|args:$code:$label}}
+{{/sql}}
+{{* Après une erreur de saisie, on garde les valeurs envoyées *}}
+{{if $_POST.sens}}
+	{{:assign p_sens=$_POST.sens p_projet=$_POST.id_project p_origine=$_POST.origine p_modele=$_POST.id_modele}}
+{{/if}}
+{{if $_GET.modele && $module.table}}
+	{{#load id=$_GET.modele type="modele"}}
+		{{:assign p_sens=$sens p_projet=$id_project p_origine=$origine p_modele=$id p_compte_id=$compte_id}}
+	{{/load}}
+	{{if $p_compte_id}}
+		{{#sql select="id, code, label" tables="acc_accounts" where="id = :id" :id=$p_compte_id}}
+			{{:assign var="def_%s.%d"|args:$p_sens:$id value="%s — %s"|args:$code:$label}}
+		{{/sql}}
+	{{/if}}
+{{/if}}
+
+<form method="post" action="{{$module.url}}saisie.html" id="saisie">
+	<fieldset>
+		<legend>Mouvement</legend>
+		<dl>
+			<dt><label for="f_modele">Modèle</label></dt>
+			<dd>
+				<select name="id_modele" id="f_modele" data-url="{{$module.url}}saisie.html">
+					<option value="">— Sans modèle —</option>
+					{{if $module.table}}
+					{{#load type="modele" where="$$.actif = 1" order="json_extract(document, '$.nom')"}}
+						<option value="{{$id}}" data-libelle="{{$libelle}}"{{if $id == $p_modele}} selected{{/if}}>{{$nom}}</option>
+					{{/load}}
+					{{/if}}
+				</select>
+				<span class="help"><a href="{{$module.url}}modeles.html">Gérer les modèles</a></span>
+			</dd>
+
+			<dt><label for="f_sens">Sens</label></dt>
+			<dd>
+				<select name="sens" id="f_sens" data-sens-blocs="saisie">
+					<option value="entree"{{if $p_sens == 'entree'}} selected{{/if}}>Entrée (vente, enveloppe…)</option>
+					<option value="sortie"{{if $p_sens == 'sortie'}} selected{{/if}}>Sortie (dépense payée en espèces)</option>
+					<option value="remise"{{if $p_sens == 'remise'}} selected{{/if}}>Remise en banque</option>
+					<option value="monnaie"{{if $p_sens == 'monnaie'}} selected{{/if}}>Change de monnaie (sans écriture)</option>
+					{{if !$deja_mouvements}}<option value="ouverture"{{if $p_sens == 'ouverture'}} selected{{/if}}>Ouverture (stock initial, sans écriture)</option>{{/if}}
+				</select>
+			</dd>
+
+			<dt><label for="f_date">Date</label></dt>
+			<dd><input type="date" name="date" id="f_date" value="{{if $_POST.date}}{{$_POST.date}}{{else}}{{$now|date:'Y-m-d'}}{{/if}}" required /></dd>
+
+			<dt><label for="f_complement">Complément</label></dt>
+			<dd><input type="text" id="f_complement" size="30" placeholder="Ex. : nom de l'élève, de la classe…" /> <span class="help">Remplace {complement} dans le libellé du modèle</span></dd>
+
+			<dt><label for="f_label">Libellé</label></dt>
+			<dd><input type="text" name="label" id="f_label" size="50" value="{{$_POST.label}}" required /></dd>
+		</dl>
+
+		{{* Un sélecteur natif par sens, filtré sur les comptes autorisés ; seul celui du sens choisi est affiché *}}
+		<dl data-pour-sens="entree">
+			{{:input type="list" name="compte_entree" label="Compte de produit" target="!acc/charts/accounts/selector.php?codes=7*" default=$def_entree can_delete=true}}
+		</dl>
+		<dl data-pour-sens="sortie">
+			{{:input type="list" name="compte_sortie" label="Compte de charge" target="!acc/charts/accounts/selector.php?codes=6*" default=$def_sortie can_delete=true}}
+		</dl>
+		<dl data-pour-sens="remise">
+			{{:input type="list" name="compte_remise" label="Compte bancaire" target="!acc/charts/accounts/selector.php?codes=51*" default=$def_remise can_delete=true}}
+			<dt><label for="f_deposant">Déposant</label></dt>
+			<dd><input type="text" name="deposant" id="f_deposant" size="40" value="{{$_POST.deposant}}" placeholder="Nom et prénom" /> <span class="help">Personne qui dépose les espèces à la banque, mandataire sur le compte ; elle signe le justificatif.</span></dd>
+		</dl>
+
+		<dl>
+			<dt><label for="f_year">Exercice</label></dt>
+			<dd>
+				<select name="id_year" id="f_year" required>
+					{{#years closed=false}}
+						<option value="{{$id}}">{{$label}}</option>
+					{{/years}}
+				</select>
+			</dd>
+
+			<dt data-pour-sens="entree sortie"><label for="f_projet">Projet analytique</label></dt>
+			<dd data-pour-sens="entree sortie">
+				<select name="id_project" id="f_projet">
+					<option value="">— Aucun —</option>
+					{{#projects}}
+						<option value="{{$id}}"{{if $id == $p_projet}} selected{{/if}}>{{$code}} — {{$label}}</option>
+					{{/projects}}
+				</select>
+			</dd>
+
+			<dt><label for="f_origine">Origine</label></dt>
+			<dd>
+				<select name="origine" id="f_origine">
+					<option value="evenement">Évènement</option>
+					<option value="enveloppe"{{if $p_origine == 'enveloppe'}} selected{{/if}}>Enveloppe de la directrice</option>
+					<option value="autre"{{if $p_origine == 'autre'}} selected{{/if}}>Autre</option>
+				</select>
+			</dd>
+		</dl>
+	</fieldset>
+
+	<fieldset>
+		<legend>Détail par coupure</legend>
+
+		{{* Contenu actuel de la caisse par coupure : total, fond de caisse et quantité déposable.
+		   Même calcul que l'état de caisse, tailles de paquet lues dans la configuration. *}}
+		{{:assign tailles=""}}
+		{{#foreach from=$cfg.coupures item="c"}}
+			{{if $c.valeur|intval > 0}}
+				{{:assign v=$c.valeur|intval t=$c.taille|intval}}
+				{{if $t < 1}}{{:assign t=1}}{{/if}}
+				{{:assign tailles="%s WHEN %d THEN %d"|args:$tailles:$v:$t}}
+			{{/if}}
+		{{/foreach}}
+		{{:assign expr_taille="1"}}
+		{{if $tailles}}
+			{{:assign expr_taille="CASE CAST(j.key AS INTEGER)%s ELSE 1 END"|args:$tailles}}
+		{{/if}}
+		{{:assign var="stock" value=null}}
+		{{if $module.table}}
+			{{#sql select="valeur, nb, nb % taille AS fond, (nb / taille) * taille AS depot" tables="(SELECT CAST(j.key AS INTEGER) AS valeur, SUM(CAST(j.value AS INTEGER)) AS nb, %s AS taille FROM %s AS m, json_each(m.document, '$.detail') AS j WHERE json_extract(m.document, '$.type') = 'mouvement' GROUP BY j.key) AS s"|args:$expr_taille:$module.table}}
+				{{:assign var="stock.%d.nb"|args:$valeur value=$nb}}
+				{{:assign var="stock.%d.fond"|args:$valeur value=$fond}}
+				{{:assign var="stock.%d.depot"|args:$valeur value=$depot}}
+			{{/sql}}
+		{{/if}}
+
+		<p class="help">Indiquez ce qui entre et ce qui sort de la caisse. Exemple d'achat de 300 payé avec un billet de 1 000 : 1 en « Sort » sur 1 000, puis la monnaie rendue en « Entre » (1 × 500, 1 × 200).</p>
+		<p data-pour-sens="remise">
+			<button type="button" id="remplir_depot" class="icn-btn">Remettre tous les paquets déposables</button>
+		</p>
+		<table class="list coupures">
+			<thead>
+				<tr>
+					<th>Coupure</th>
+					<th class="num">En caisse</th>
+					<th class="num">dont fond de caisse</th>
+					<th class="num">Déposable</th>
+					<th>Entre en caisse</th>
+					<th>Sort de caisse</th>
+					<th class="num">Net</th>
+				</tr>
+			</thead>
+			<tbody>
+			{{#foreach from=$cfg.coupures item="c"}}
+				{{if $c.valeur}}
+				{{:assign s_nb=0 s_fond=0 s_depot=0}}
+				{{:assign var="s_nb" from="stock.%d.nb"|args:$c.valeur}}
+				{{:assign var="s_fond" from="stock.%d.fond"|args:$c.valeur}}
+				{{:assign var="s_depot" from="stock.%d.depot"|args:$c.valeur}}
+				<tr data-valeur="{{$c.valeur}}" data-stock="{{$s_nb|intval}}" data-depot="{{$s_depot|intval}}">
+					<th>{{$c.valeur}}</th>
+					<td class="num">{{$s_nb|intval}}</td>
+					<td class="num">{{$s_fond|intval}}</td>
+					<td class="num">{{$s_depot|intval}}</td>
+					<td><input type="number" min="0" step="1" name="entre[{{$c.valeur}}]" class="entre" /></td>
+					<td><input type="number" min="0" step="1" name="sort[{{$c.valeur}}]" class="sort" /></td>
+					<td class="num ligne"></td>
+				</tr>
+				{{/if}}
+			{{/foreach}}
+			</tbody>
+			<tfoot><tr><th colspan="6">Total net</th><td class="num" id="total">0</td></tr></tfoot>
+		</table>
+	</fieldset>
+
+	<p class="help">L'écriture est créée en comptabilité dès l'enregistrement, sauf pour une ouverture ou un change de monnaie.</p>
+	<p class="submit">
+		{{:button type="submit" name="save" label="Enregistrer le mouvement" shape="right" class="main"}}
+	</p>
+</form>
+
+{{:include file="_assets.html"}}
+{{:admin_footer}}

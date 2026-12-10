@@ -1,0 +1,130 @@
+# Module Paheko « Caisse espèces » — Spécification fonctionnelle
+
+État au 10/12/2026, version v2.1. Cette spécification reprend le doc de travail rédigé pendant la conception ; c'est désormais ce fichier qui fait référence.
+
+## Contexte et objectifs
+
+Le module remplace un classeur Excel de suivi de caisse par coupure, utilisé par le trésorier d'une association de parents d'élèves. Il doit permettre de :
+
+- saisir chaque entrée ou sortie d'espèces avec son détail par coupure ;
+- connaître à tout moment le contenu théorique de la caisse, pour la vérifier ;
+- préparer le bordereau de dépôt d'espèces et le justificatif de fonds demandés par la banque ;
+- créer automatiquement l'écriture correspondante dans la comptabilité Paheko ;
+- conserver un journal d'audit ;
+- rester utilisable par le prochain trésorier, sans serveur ni compte personnel à transmettre.
+
+## Architecture technique
+
+| Sujet | Choix |
+| --- | --- |
+| Hébergement | Extension (module) dans l'instance Paheko de l'association, sans serveur supplémentaire |
+| Langage | Brindille ; JavaScript et CSS intégrés aux pages (`_assets.html`) car les fichiers statiques d'un module ne sont pas servis |
+| Authentification | Comptes Paheko |
+| Droits | `restrict_section=accounting`, `restrict_level=write` : à réserver aux trésoriers par les droits de leur catégorie. Configuration et purge de l'audit : administrateurs de Paheko (`config` / `admin`) |
+| Stockage | Documents JSON du module (mouvements, modèles, audit, textes de projet) ; configuration dans `$module.config` |
+| Comptabilité | Appel local à l'API Paheko `accounting/transaction` avec les droits de l'utilisateur connecté ; lecture directe des tables `acc_*` pour le justificatif |
+| Réseau | Connexion toujours disponible : pas de mode hors ligne |
+| Code source | Ce dépôt ; zip construit à chaque tag par l'action GitHub |
+
+## Concepts
+
+La caisse n'est jamais saisie directement : son contenu se déduit de la somme des mouvements.
+
+| Concept | Définition |
+| --- | --- |
+| Coupure | Billet ou pièce XPF suivi, avec sa taille de paquet et son type (configuration) |
+| Mouvement | Changement du contenu de la caisse à une date : sens, libellé, contrepartie, net par coupure |
+| Net par coupure | Unités entrées moins unités sorties ; positif quand la caisse augmente |
+| Stock | Somme des nets d'une coupure sur tous les mouvements |
+| Paquets déposables | Partie entière de stock / taille de paquet (10 billets, rouleaux de 25 pièces par défaut) |
+| Fond de caisse | Stock modulo taille de paquet |
+
+## Sens de mouvement
+
+| Sens | Total net attendu | Écriture Paheko | Compte de contrepartie |
+| --- | --- | --- | --- |
+| Entrée | Positif | Recette : 530 / produit | Classe 7 |
+| Sortie | Négatif | Dépense : charge / 530 | Classe 6 |
+| Remise en banque | Négatif | Virement : banque / 530 | 51x (512A par défaut) ; déposant obligatoire |
+| Change de monnaie | Nul | Aucune | — |
+| Ouverture | Positif, entrées uniquement | Aucune | — ; seulement pour le premier mouvement |
+| Annulation | Inverse du mouvement annulé | Écriture inverse, si l'écriture d'origine existe | Celui du mouvement annulé |
+
+Exemple de sortie avec monnaie rendue : achat de 300 payé avec un billet de 1 000 → sort 1 × 1 000, entre 1 × 500 et 1 × 200, net −300.
+
+## Règles de gestion
+
+- Le montant de l'écriture est la valeur absolue du net, recalculée côté serveur.
+- Le compte choisi doit exister et correspondre au sens (sélecteurs natifs Paheko filtrés sur `7*`, `6*`, `51*`).
+- Seules les coupures présentes dans la configuration sont acceptées.
+- Une sortie, une remise, un change ou une annulation ne peut pas retirer plus d'unités d'une coupure qu'il n'y en a en caisse.
+- Chaque mouvement a un numéro propre (1, 2, 3…) et l'écriture porte la référence de pièce `<préfixe><numéro sur 5 chiffres>`.
+- Le projet analytique est porté par la ligne de produit ou de charge.
+- Un mouvement enregistré ne se modifie pas : une erreur se corrige par annulation (mouvement inverse daté du jour, motif obligatoire).
+- Le module détecte une écriture supprimée ou dont le numéro a été réutilisé (référence de pièce différente) et permet de la recréer.
+- Un modèle de saisie préremplit sens, compte, projet, origine et libellé (`{date}`, `{complement}`) ; modifier un modèle ne change pas les mouvements existants.
+
+## Configuration
+
+| Paramètre | Valeur par défaut |
+| --- | --- |
+| Compte de caisse | 530 |
+| Compte bancaire proposé pour les remises | 512A |
+| Comptes d'écart de caisse (manquant / excédent) | 658 / 758 |
+| Préfixe de référence | CAISSE- |
+| Coupures (valeur, type, taille de paquet) | Billets 10 000, 5 000, 1 000, 500 (paquets de 10) ; pièces 200, 100, 50, 20, 10, 5 (rouleaux de 25) |
+| Identité de l'association | Nom (celui de l'association Paheko est proposé), adresse, e-mail, compte bancaire, ville de signature ; aucune valeur par défaut |
+
+## Documents de remise en banque
+
+### Bordereau de dépôt d'espèces
+
+En-tête de l'association, puis pièces et billets (dans l'ordre de la configuration) avec nombre, montant et sous-total, puis total, nom du déposant et cadre pour le tampon de l'OPT. Généré à partir du détail de la remise.
+
+### Justificatif de fonds
+
+- Construit à partir du journal du compte de caisse dans Paheko, pour couvrir aussi les écritures antérieures au module.
+- Période : depuis la dernière écriture qui crédite la caisse et débite un compte 51x (dépôt précédent), jusqu'à la remise.
+- Soldes : début de période, mouvements de la période, solde avant remise, remise, solde après remise.
+- Une partie par projet analytique (celui de la ligne de contrepartie), avec toutes les lignes de la période, entrées et sorties, et le solde du projet ; les lignes sans projet à la fin.
+- Texte de présentation par projet (tarifs, numéro d'autorisation…), saisi à l'écran et mémorisé.
+- Signature : ville de la configuration, date de la remise, déposant mandataire sur le compte.
+- Les pièces jointes (arrêté d'autorisation d'une loterie, par exemple) restent jointes à la main : un module ne peut pas envoyer de fichier par l'API.
+
+## Journal d'audit
+
+Chaque action est tracée : création, annulation, recréation d'écriture, échec, configuration, modèles, textes de projet, purge. Le journal n'est jamais modifié ; un administrateur peut le purger (en totalité ou avant une date), et la purge elle-même reste tracée.
+
+Limite assumée : un administrateur Paheko peut techniquement modifier les données du module. La garantie forte reste la comptabilité Paheko.
+
+## Registre des arbitrages
+
+| Date | Décision |
+| --- | --- |
+| 10/12/2026 | Dépôt git public sous licence AGPL-3.0 ; zip construit par une action à chaque tag |
+| 10/12/2026 | Justificatif construit sur le journal du compte de caisse Paheko, depuis la dernière écriture caisse → banque ; il liste entrées et sorties |
+| 10/12/2026 | Déposant saisi à chaque remise ; il signe le justificatif comme mandataire sur le compte |
+| 10/12/2026 | Purge du journal d'audit réservée aux administrateurs de Paheko, et tracée |
+| 10/12/2026 | Gestion de plusieurs caisses reportée ; chaque mouvement enregistre déjà son compte de caisse |
+| 10/12/2026 | Saisie en entrées et sorties par coupure ; sens « Change de monnaie » sans écriture |
+| 10/12/2026 | Écart de caisse : écriture automatique 658 / 530 ou 530 / 758, comptes configurables |
+| 10/12/2026 | Envoi direct en comptabilité, sans brouillon |
+| 10/12/2026 | Remise en banque : virement direct 530 → compte bancaire choisi, sans passer par le 58 |
+| 10/12/2026 | Pas de reprise de l'historique Excel : mouvement d'ouverture avec le stock actuel |
+| 10/12/2026 | Accès réservé aux trésoriers, par les droits de leur catégorie de membres |
+| 10/12/2026 | Pas de double comptage ni de signature pour les espèces remises par l'école |
+| 10/12/2026 | Comptes choisis via des modèles de saisie (par exemple ventes en 707) |
+| 04/12/2026 | Module Brindille dans l'instance Paheko, plutôt qu'une application hébergée à part |
+| 04/12/2026 | La caisse est toujours déduite des mouvements, jamais saisie |
+
+## Reste à faire
+
+| Fonctionnalité | Priorité |
+| --- | --- |
+| Contrôle de caisse (comptage physique, écart, écriture d'écart) | 1 |
+| Figer le contenu des documents au moment de la remise | 2 |
+| Justificatif sur une période à cheval sur deux exercices | 2 |
+| Onglet « Aide » dans le module (et `doc_url`) | 2 |
+| Gestion de plusieurs caisses | 3 |
+| Génération PDF directe, si Paheko le permet | 3 |
+| Export CSV des mouvements | 3 |

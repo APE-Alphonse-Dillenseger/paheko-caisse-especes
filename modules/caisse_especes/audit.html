@@ -1,0 +1,68 @@
+{{* Purge du journal, réservée aux administrateurs de Paheko (droit admin sur la configuration) *}}
+{{#form on="purge_audit"}}
+	{{#restrict block=true section="config" level="admin"}}{{/restrict}}
+	{{if $_POST.confirmation|trim !== 'PURGER'}}
+		{{:error message="Tapez PURGER pour confirmer."}}
+	{{/if}}
+	{{if $_POST.avant}}
+		{{:delete type="audit" where="$$.le < :avant" :avant=$_POST.avant}}
+		{{:assign date_avant=$_POST.avant|date:'d/m/Y'}}
+		{{:assign commentaire="Purge des entrées antérieures au %s"|args:$date_avant}}
+	{{else}}
+		{{:delete type="audit"}}
+		{{:assign commentaire="Purge complète du journal"}}
+	{{/if}}
+	{{* La purge elle-même reste tracée *}}
+	{{:save type="audit" action="purge_audit" commentaire=$commentaire par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+	{{:redirect url="%saudit.html?purge=1"|args:$module.url}}
+{{/form}}
+
+{{:admin_header title="Caisse espèces — Journal d'audit"}}
+{{:include file="_nav.html" current="audit"}}
+
+{{:form_errors}}
+{{if $_GET.purge}}
+	<p class="block confirm">Journal purgé.</p>
+{{/if}}
+
+<p class="help">Le journal enregistre chaque action faite dans le module. Seul un administrateur de Paheko peut le purger, et chaque purge y reste tracée.</p>
+
+{{if $module.table}}
+<table class="list">
+	<thead><tr><th>Date et heure</th><th>Membre (id)</th><th>Action</th><th>Mouvement</th><th>Statut</th><th>Écriture</th><th>Détail</th></tr></thead>
+	<tbody>
+	{{#load type="audit" order="id DESC" limit=200}}
+		{{:assign a_par=$par}}
+		<tr>
+			<td>{{$le}}</td>
+			<td>n°{{$a_par}}</td>
+			<td>{{:include file="_action.html" action=$action}}</td>
+			<td>{{if $numero}}<a href="{{$module.url}}mouvement.html?id={{$id_mouvement}}">n°{{$numero}}</a>{{/if}}</td>
+			<td>{{$statut}}</td>
+			<td>{{if $id_ecriture}}n°{{$id_ecriture}}{{/if}}</td>
+			<td>{{$commentaire}}{{if $erreur}} — {{$erreur}}{{/if}}</td>
+		</tr>
+	{{else}}
+		<tr><td colspan="7">Le journal est vide.</td></tr>
+	{{/load}}
+	</tbody>
+</table>
+{{/if}}
+
+{{#restrict section="config" level="admin"}}
+<form method="post" action="{{$module.url}}audit.html">
+	<fieldset>
+		<legend>Purger le journal (administrateurs)</legend>
+		<dl>
+			<dt><label for="f_avant">Supprimer les entrées antérieures au</label></dt>
+			<dd><input type="date" name="avant" id="f_avant" /> <span class="help">Laissez vide pour tout supprimer.</span></dd>
+			<dt><label for="f_confirmation">Confirmation</label></dt>
+			<dd><input type="text" name="confirmation" id="f_confirmation" size="10" placeholder="PURGER" required /> <span class="help">Tapez PURGER</span></dd>
+		</dl>
+		<p class="submit">{{:button type="submit" name="purge_audit" label="Purger" shape="delete"}}</p>
+	</fieldset>
+</form>
+{{/restrict}}
+
+{{:include file="_assets.html"}}
+{{:admin_footer}}

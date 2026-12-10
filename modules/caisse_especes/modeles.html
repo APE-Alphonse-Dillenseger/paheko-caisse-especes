@@ -1,0 +1,151 @@
+{{* Gestion des modèles de saisie *}}
+
+{{#form on="save"}}
+	{{if $_POST.nom|trim === ''}}
+		{{:error message="Le nom du modèle est obligatoire."}}
+	{{/if}}
+	{{if $_POST.sens != 'entree' && $_POST.sens != 'sortie'}}
+		{{:error message="Un modèle concerne une entrée ou une sortie."}}
+	{{/if}}
+
+	{{* Compte choisi dans le sélecteur natif correspondant au sens *}}
+	{{:assign compte_id=null compte=null}}
+	{{if $_POST.sens == 'sortie'}}
+		{{:assign selection=$_POST.compte_sortie prefixe_compte="6%"}}
+	{{else}}
+		{{:assign selection=$_POST.compte_entree prefixe_compte="7%"}}
+	{{/if}}
+	{{#foreach from=$selection key="id_selectionne"}}
+		{{:assign compte_id=$id_selectionne}}
+	{{/foreach}}
+	{{#sql select="code" tables="acc_accounts" where="id = :id AND code LIKE :prefixe" :id=$compte_id :prefixe=$prefixe_compte}}
+		{{:assign compte=$code}}
+	{{/sql}}
+	{{if !$compte}}
+		{{:error message="Choisissez un compte correspondant au sens du modèle."}}
+	{{/if}}
+
+	{{if $_POST.id}}
+		{{:save id=$_POST.id type="modele" nom=$_POST.nom|trim sens=$_POST.sens compte=$compte compte_id=$compte_id id_project=$_POST.id_project libelle=$_POST.libelle|trim origine=$_POST.origine actif=$_POST.actif|intval}}
+		{{:assign id_modele=$_POST.id action="modele_modification"}}
+	{{else}}
+		{{:save type="modele" nom=$_POST.nom|trim sens=$_POST.sens compte=$compte compte_id=$compte_id id_project=$_POST.id_project libelle=$_POST.libelle|trim origine=$_POST.origine actif=1 assign_new_id="id_modele"}}
+		{{:assign action="modele_creation"}}
+	{{/if}}
+
+	{{:save type="audit" action=$action id_modele=$id_modele commentaire="%s : %s, compte %s"|args:$_POST.nom:$_POST.sens:$compte par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+
+	{{:redirect url="%smodeles.html?ok=1"|args:$module.url}}
+{{/form}}
+
+{{:admin_header title="Caisse espèces — Modèles de saisie"}}
+{{:include file="_nav.html" current="modeles"}}
+
+{{:form_errors}}
+{{if $_GET.ok}}
+	<p class="block confirm">Modèle enregistré.</p>
+{{/if}}
+
+{{* Modèle en cours de modification (?id=) ou nouveau *}}
+{{:assign m_id=null m_nom="" m_sens="entree" m_compte="" m_compte_id=null m_projet="" m_libelle="{date}" m_origine="evenement" m_actif=1}}
+{{if $_GET.id}}
+	{{#load id=$_GET.id type="modele"}}
+		{{:assign m_id=$id m_nom=$nom m_sens=$sens m_compte=$compte m_compte_id=$compte_id m_projet=$id_project m_libelle=$libelle m_origine=$origine m_actif=$actif}}
+	{{/load}}
+{{/if}}
+{{:assign var="def_entree" value=null}}
+{{:assign var="def_sortie" value=null}}
+{{if $m_compte_id}}
+	{{#sql select="id, code, label" tables="acc_accounts" where="id = :id" :id=$m_compte_id}}
+		{{:assign var="def_%s.%d"|args:$m_sens:$id value="%s — %s"|args:$code:$label}}
+	{{/sql}}
+{{/if}}
+
+<h2 class="ruler">Modèles existants</h2>
+<table class="list">
+	<thead><tr><th>Nom</th><th>Sens</th><th>Compte</th><th>Projet</th><th>Libellé</th><th>Origine</th><th>Actif</th><th></th></tr></thead>
+	<tbody>
+	{{#load type="modele" order="json_extract(document, '$.actif') DESC, json_extract(document, '$.nom')"}}
+		{{:assign mod_id=$id}}
+		<tr{{if !$actif}} class="disabled"{{/if}}>
+			<th>{{$nom}}</th>
+			<td>{{if $sens == 'sortie'}}Sortie{{else}}Entrée{{/if}}</td>
+			<td>{{$compte}}</td>
+			<td>{{if $id_project}}{{#projects}}{{if $id == $id_project}}{{$code}}{{/if}}{{/projects}}{{/if}}</td>
+			<td>{{$libelle}}</td>
+			<td>{{if $origine == 'enveloppe'}}Enveloppe directrice{{else}}Évènement{{/if}}</td>
+			<td>{{if $actif}}Oui{{else}}Non{{/if}}</td>
+			<td><a href="{{$module.url}}modeles.html?id={{$mod_id}}">Modifier</a></td>
+		</tr>
+	{{else}}
+		<tr><td colspan="8">Aucun modèle pour l'instant.</td></tr>
+	{{/load}}
+	</tbody>
+</table>
+
+<form method="post" action="{{$module.url}}modeles.html">
+	<fieldset>
+		<legend>{{if $m_id}}Modifier le modèle « {{$m_nom}} »{{else}}Nouveau modèle{{/if}}</legend>
+		{{if $m_id}}<input type="hidden" name="id" value="{{$m_id}}" />{{/if}}
+		<dl>
+			<dt><label for="f_nom">Nom</label></dt>
+			<dd><input type="text" name="nom" id="f_nom" value="{{$m_nom}}" size="40" required placeholder="Ex. : Vente cookies" /></dd>
+
+			<dt><label for="f_sens">Sens</label></dt>
+			<dd>
+				<select name="sens" id="f_sens" data-sens-blocs="modele">
+					<option value="entree"{{if $m_sens == 'entree'}} selected{{/if}}>Entrée</option>
+					<option value="sortie"{{if $m_sens == 'sortie'}} selected{{/if}}>Sortie</option>
+				</select>
+			</dd>
+		</dl>
+		<dl data-pour-sens="entree">
+			{{:input type="list" name="compte_entree" label="Compte de produit" target="!acc/charts/accounts/selector.php?codes=7*" default=$def_entree can_delete=true}}
+		</dl>
+		<dl data-pour-sens="sortie">
+			{{:input type="list" name="compte_sortie" label="Compte de charge" target="!acc/charts/accounts/selector.php?codes=6*" default=$def_sortie can_delete=true}}
+		</dl>
+		<dl>
+			<dt><label for="f_projet">Projet analytique</label></dt>
+			<dd>
+				<select name="id_project" id="f_projet">
+					<option value="">— Aucun —</option>
+					{{#projects}}
+						<option value="{{$id}}"{{if $id == $m_projet}} selected{{/if}}>{{$code}} — {{$label}}</option>
+					{{/projects}}
+				</select>
+			</dd>
+
+			<dt><label for="f_libelle">Format du libellé</label></dt>
+			<dd>
+				<input type="text" name="libelle" id="f_libelle" value="{{$m_libelle}}" size="50" />
+				<p class="help">Variables : {date} (date du mouvement, jj/mm), {complement} (texte saisi au moment de la saisie). Exemple : « Vente cookies {date} » ou « Sortie scolaire {complement} ».</p>
+			</dd>
+
+			<dt><label for="f_origine">Origine</label></dt>
+			<dd>
+				<select name="origine" id="f_origine">
+					<option value="evenement"{{if $m_origine == 'evenement'}} selected{{/if}}>Évènement</option>
+					<option value="enveloppe"{{if $m_origine == 'enveloppe'}} selected{{/if}}>Enveloppe de la directrice</option>
+				</select>
+			</dd>
+
+			{{if $m_id}}
+			<dt><label for="f_actif">Statut</label></dt>
+			<dd>
+				<select name="actif" id="f_actif">
+					<option value="1"{{if $m_actif}} selected{{/if}}>Actif</option>
+					<option value="0"{{if !$m_actif}} selected{{/if}}>Inactif (masqué à la saisie)</option>
+				</select>
+			</dd>
+			{{/if}}
+		</dl>
+	</fieldset>
+	<p class="submit">
+		{{:button type="submit" name="save" label="Enregistrer le modèle" shape="right" class="main"}}
+		{{if $m_id}} <a href="{{$module.url}}modeles.html">Annuler</a>{{/if}}
+	</p>
+</form>
+
+{{:include file="_assets.html"}}
+{{:admin_footer}}

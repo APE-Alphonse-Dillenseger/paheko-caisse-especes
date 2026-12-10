@@ -1,0 +1,256 @@
+{{* Fiche d'un mouvement : détail, écriture liée, historique, annulation et recréation de l'écriture *}}
+{{:assign cfg=$module.config}}
+
+{{* Chargement du mouvement ; ses champs sont recopiés dans des variables « mv_ » pour ne pas être masqués par d'autres boucles *}}
+{{:assign mv_id=null}}
+{{if $module.table}}
+	{{#load id=$_GET.id type="mouvement"}}
+		{{:assign mv_id=$id mv_numero=$numero mv_ref=$ref_piece mv_date=$date mv_sens=$sens mv_label=$label mv_compte=$compte mv_compte_libelle=$compte_libelle mv_caisse=$compte_caisse mv_year=$id_year mv_projet=$id_project mv_origine=$origine mv_deposant=$deposant mv_detail=$detail mv_total=$total mv_net=$net mv_statut=$statut mv_ecriture=$id_ecriture mv_erreur=$erreur mv_saisi_par=$saisi_par mv_saisi_le=$saisi_le mv_annule=$annule mv_annule_par=$annule_par mv_annule_par_id=$id_annule_par mv_id_annule=$id_annule}}
+	{{/load}}
+{{/if}}
+
+{{* Sens dont le mouvement produit une écriture, et comptes de l'écriture d'origine *}}
+{{:assign avec_ecriture=0 ecr_type=null ecr_debit=null ecr_credit=null}}
+{{if $mv_sens == 'entree'}}
+	{{:assign avec_ecriture=1 ecr_type="REVENUE" ecr_debit=$mv_caisse ecr_credit=$mv_compte}}
+{{elseif $mv_sens == 'sortie'}}
+	{{:assign avec_ecriture=1 ecr_type="EXPENSE" ecr_debit=$mv_compte ecr_credit=$mv_caisse}}
+{{elseif $mv_sens == 'remise'}}
+	{{:assign avec_ecriture=1 ecr_type="TRANSFER" ecr_debit=$mv_compte ecr_credit=$mv_caisse}}
+{{/if}}
+
+{{* État de l'écriture liée : ok, absente, supprimee, remplacee *}}
+{{:assign etat_ecriture="absente"}}
+{{if $mv_ecriture}}
+	{{:assign etat_ecriture="supprimee"}}
+	{{#transactions id=$mv_ecriture}}
+		{{if $reference == $mv_ref}}
+			{{:assign etat_ecriture="ok"}}
+		{{else}}
+			{{:assign etat_ecriture="remplacee"}}
+		{{/if}}
+	{{/transactions}}
+{{/if}}
+
+{{* --------------------------------------------------------------------
+   Recréer l'écriture (envoi en erreur, écriture supprimée ou remplacée)
+   -------------------------------------------------------------------- *}}
+{{#form on="recreer"}}
+	{{if !$mv_id || !$avec_ecriture || $etat_ecriture == 'ok' || $mv_annule_par}}
+		{{:error message="Ce mouvement n'a pas d'écriture à recréer."}}
+	{{/if}}
+	{{:assign date_fr=$mv_date|date:'d/m/Y'}}
+	{{if $mv_projet && $mv_sens != 'remise'}}
+		{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$mv_year type=$ecr_type date=$date_fr label=$mv_label amount=$mv_total debit=$ecr_debit credit=$ecr_credit id_project=$mv_projet reference=$mv_ref notes="Recréée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+	{{else}}
+		{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$mv_year type=$ecr_type date=$date_fr label=$mv_label amount=$mv_total debit=$ecr_debit credit=$ecr_credit reference=$mv_ref notes="Recréée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+	{{/if}}
+	{{if $result.id}}
+		{{:save id=$mv_id statut="comptabilise" id_ecriture=$result.id erreur=null}}
+		{{:save type="audit" action="recreation_ecriture" id_mouvement=$mv_id numero=$mv_numero statut="comptabilise" id_ecriture=$result.id commentaire="Ancienne écriture : %s"|args:$mv_ecriture par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+		{{:redirect url="%smouvement.html?id=%d&ok=recreee"|args:$module.url:$mv_id}}
+	{{else}}
+		{{:save type="audit" action="erreur_recreation" id_mouvement=$mv_id numero=$mv_numero statut="erreur_envoi" erreur=$result.error par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+		{{:error message="Paheko a refusé l'écriture : %s"|args:$result.error}}
+	{{/if}}
+{{/form}}
+
+{{* --------------------------------------------------------------------
+   Annuler le mouvement : mouvement inverse + écriture inverse
+   -------------------------------------------------------------------- *}}
+{{#form on="annuler"}}
+	{{if !$mv_id || $mv_annule_par || $mv_sens == 'annulation' || $mv_sens == 'ouverture'}}
+		{{:error message="Ce mouvement ne peut pas être annulé."}}
+	{{/if}}
+	{{if !$_POST.confirmer}}
+		{{:error message="Cochez la case de confirmation."}}
+	{{/if}}
+	{{if $_POST.motif|trim === ''}}
+		{{:error message="Indiquez le motif de l'annulation."}}
+	{{/if}}
+
+	{{* Détail inverse ; les coupures qui ressortent de la caisse doivent y être *}}
+	{{:assign var="inverse" value=null}}
+	{{#foreach from=$mv_detail key="valeur" item="n"}}
+		{{:assign inv="0-%d"|math:$n}}
+		{{:assign var="inverse.%s"|args:$valeur value=$inv}}
+		{{if $inv < 0}}
+			{{:assign stock=0}}
+			{{#sql select="COALESCE(SUM(CAST(j.value AS INTEGER)), 0) AS s" tables="%s AS m, json_each(m.document, '$.detail') AS j"|args:$module.table where="json_extract(m.document, '$.type') = 'mouvement' AND CAST(j.key AS INTEGER) = :coupure" :coupure=$valeur|intval}}
+				{{:assign stock=$s}}
+			{{/sql}}
+			{{:assign reste="%d+%d"|math:$stock:$inv}}
+			{{if $reste < 0}}
+				{{:error message="Impossible d'annuler : il n'y a plus assez de coupures de %s en caisse (%d disponibles)."|args:$valeur:$stock}}
+			{{/if}}
+		{{/if}}
+	{{/foreach}}
+	{{:assign inv_net="0-%d"|math:$mv_net}}
+
+	{{* Numéro et référence du mouvement d'annulation *}}
+	{{:assign numero=1}}
+	{{#sql select="COALESCE(MAX(CAST(json_extract(document, '$.numero') AS INTEGER)), 0) + 1 AS suivant" tables=$module.table where="json_extract(document, '$.type') = 'mouvement'"}}
+		{{:assign numero=$suivant}}
+	{{/sql}}
+	{{:assign ref_piece="%s%05d"|args:$cfg.prefixe:$numero}}
+	{{:assign libelle="Annulation n°%s : %s"|args:$mv_numero:$mv_label}}
+	{{:assign date_jour=$now|date:'Y-m-d'}}
+	{{:assign date_fr=$now|date:'d/m/Y'}}
+
+	{{* Écriture inverse (débit et crédit permutés), seulement si l'écriture d'origine existe *}}
+	{{:assign statut="sans_ecriture" id_ecriture=null erreur=null}}
+	{{if $avec_ecriture && $etat_ecriture == 'ok'}}
+		{{:assign var="lignes" value=null}}
+		{{:assign var="lignes.0.account" value=$ecr_credit}}
+		{{:assign var="lignes.0.debit" value=$mv_total}}
+		{{:assign var="lignes.0.credit" value=0}}
+		{{:assign var="lignes.1.account" value=$ecr_debit}}
+		{{:assign var="lignes.1.debit" value=0}}
+		{{:assign var="lignes.1.credit" value=$mv_total}}
+		{{* Le projet analytique va sur la ligne du compte de produit ou de charge *}}
+		{{if $mv_projet && $mv_sens == 'entree'}}
+			{{:assign var="lignes.0.id_project" value=$mv_projet}}
+		{{elseif $mv_projet && $mv_sens == 'sortie'}}
+			{{:assign var="lignes.1.id_project" value=$mv_projet}}
+		{{/if}}
+		{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$mv_year type="ADVANCED" date=$date_fr label=$libelle reference=$ref_piece lines=$lignes notes=$_POST.motif|trim}}
+		{{if $result.id}}
+			{{:assign statut="comptabilise" id_ecriture=$result.id}}
+		{{else}}
+			{{:assign statut="erreur_envoi" erreur=$result.error}}
+		{{/if}}
+	{{/if}}
+
+	{{:save type="mouvement" numero=$numero ref_piece=$ref_piece date=$date_jour sens="annulation" label=$libelle compte=$mv_compte compte_caisse=$mv_caisse id_year=$mv_year id_project=$mv_projet annule=$mv_numero id_annule=$mv_id motif=$_POST.motif|trim detail=$inverse total=$mv_total net=$inv_net statut=$statut id_ecriture=$id_ecriture erreur=$erreur saisi_par=$logged_user.id saisi_le=$now|date:'Y-m-d H:i:s' assign_new_id="new_id"}}
+	{{:save id=$mv_id annule_par=$numero id_annule_par=$new_id}}
+
+	{{:save type="audit" action="annulation" id_mouvement=$mv_id numero=$mv_numero statut="annule" commentaire="Annulé par le mouvement n°%d : %s"|args:$numero:$_POST.motif par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+	{{:save type="audit" action="creation" id_mouvement=$new_id numero=$numero statut=$statut id_ecriture=$id_ecriture erreur=$erreur commentaire="Annulation du mouvement n°%s"|args:$mv_numero par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+
+	{{:redirect url="%smouvement.html?id=%d&ok=annulation"|args:$module.url:$new_id}}
+{{/form}}
+
+{{:admin_header title="Caisse espèces — Mouvement n°%s"|args:$mv_numero}}
+{{:include file="_nav.html" current="tableau"}}
+
+{{:form_errors}}
+
+{{if !$mv_id}}
+	<p class="block error">Mouvement introuvable.</p>
+{{else}}
+
+{{if $_GET.ok == 'recreee'}}
+	<p class="block confirm">L'écriture a été recréée.</p>
+{{elseif $_GET.ok == 'annulation'}}
+	<p class="block confirm">Mouvement d'annulation enregistré.</p>
+{{/if}}
+
+{{if $mv_annule_par}}
+	<p class="block alert">Ce mouvement a été annulé par le <a href="{{$module.url}}mouvement.html?id={{$mv_annule_par_id}}">mouvement n°{{$mv_annule_par}}</a>.</p>
+{{/if}}
+{{if $mv_sens == 'annulation'}}
+	<p class="block alert">Ce mouvement annule le <a href="{{$module.url}}mouvement.html?id={{$mv_id_annule}}">mouvement n°{{$mv_annule}}</a>.</p>
+{{/if}}
+
+<dl class="describe">
+	<dt>Numéro</dt><dd>{{$mv_numero}} ({{$mv_ref}})</dd>
+	<dt>Sens</dt><dd>{{:include file="_sens.html" sens=$mv_sens}}</dd>
+	<dt>Date</dt><dd>{{$mv_date|date:'d/m/Y'}}</dd>
+	<dt>Libellé</dt><dd>{{$mv_label}}</dd>
+	{{if $mv_compte}}<dt>Compte de contrepartie</dt><dd>{{$mv_compte}} {{$mv_compte_libelle}}</dd>{{/if}}
+	<dt>Compte de caisse</dt><dd>{{$mv_caisse}}</dd>
+	{{if $mv_projet}}<dt>Projet analytique</dt><dd>{{#projects}}{{if $id == $mv_projet}}{{$code}} — {{$label}}{{/if}}{{/projects}}</dd>{{/if}}
+	{{if $mv_deposant}}<dt>Déposant</dt><dd>{{$mv_deposant}}</dd>{{/if}}
+	<dt>Montant net</dt><dd>{{$mv_net}} XPF</dd>
+	<dt>Écriture</dt>
+	<dd>
+		{{if $mv_ecriture}}n°{{$mv_ecriture}}{{/if}}
+		{{if $mv_annule_par}}
+			Mouvement annulé : écriture contre-passée par le mouvement n°{{$mv_annule_par}}, ou sans objet si elle avait disparu
+		{{elseif !$avec_ecriture && $mv_sens != 'annulation'}}
+			Aucune (mouvement sans écriture)
+		{{elseif $etat_ecriture == 'ok'}}
+			<span class="ok">OK</span>
+		{{elseif $etat_ecriture == 'supprimee'}}
+			<span class="ko">supprimée dans la comptabilité</span>
+		{{elseif $etat_ecriture == 'remplacee'}}
+			<span class="ko">numéro réutilisé par une autre écriture</span>
+		{{elseif $mv_erreur}}
+			<span class="ko">non créée : {{$mv_erreur}}</span>
+		{{else}}
+			<span class="ko">aucune</span>
+		{{/if}}
+	</dd>
+	<dt>Saisi le</dt><dd>{{$mv_saisi_le}} par le membre n°{{$mv_saisi_par}}</dd>
+</dl>
+
+<h2 class="ruler">Détail par coupure</h2>
+<table class="list">
+	<thead><tr><th class="num">Coupure</th><th class="num">Quantité</th><th class="num">Montant</th></tr></thead>
+	<tbody>
+	{{#foreach from=$mv_detail key="valeur" item="n"}}
+		<tr>
+			<th class="num">{{$valeur}}</th>
+			<td class="num">{{if $n > 0}}+{{/if}}{{$n}}</td>
+			<td class="num">{{"%d*%d"|math:$valeur:$n}}</td>
+		</tr>
+	{{/foreach}}
+	</tbody>
+	<tfoot><tr><th>Net</th><td></td><td class="num"><strong>{{$mv_net}}</strong></td></tr></tfoot>
+</table>
+
+{{if $mv_sens == 'remise'}}
+	<h2 class="ruler">Documents pour la banque</h2>
+	<p>
+		<a class="icn-btn" href="{{$module.url}}bordereau.html?id={{$mv_id}}" target="_blank">Bordereau de dépôt d'espèces</a>
+		<a class="icn-btn" href="{{$module.url}}justificatif.html?id={{$mv_id}}" target="_blank">Justificatif de fonds</a>
+	</p>
+{{/if}}
+
+{{* Actions *}}
+{{if $avec_ecriture && $etat_ecriture != 'ok' && !$mv_annule_par}}
+	<form method="post" action="{{$module.url}}mouvement.html?id={{$mv_id}}">
+		<fieldset>
+			<legend>Recréer l'écriture</legend>
+			<p class="help">Crée à nouveau l'écriture en comptabilité, avec la même référence {{$mv_ref}}, le même montant et les mêmes comptes.</p>
+			<p class="submit">{{:button type="submit" name="recreer" label="Recréer l'écriture" shape="reset"}}</p>
+		</fieldset>
+	</form>
+{{/if}}
+
+{{if !$mv_annule_par && $mv_sens != 'annulation' && $mv_sens != 'ouverture'}}
+	<form method="post" action="{{$module.url}}mouvement.html?id={{$mv_id}}">
+		<fieldset>
+			<legend>Annuler ce mouvement</legend>
+			<p class="help">Crée un mouvement inverse daté d'aujourd'hui{{if $etat_ecriture == 'ok'}} et une écriture inverse en comptabilité{{/if}}. Le mouvement d'origine reste visible.</p>
+			<dl>
+				<dt><label for="f_motif">Motif</label></dt>
+				<dd><input type="text" name="motif" id="f_motif" size="50" required /></dd>
+				{{* Case à cocher générée par Paheko : ses cases natives sont masquées et redessinées par son propre balisage *}}
+				{{:input type="checkbox" name="confirmer" value="1" label="Je confirme l'annulation du mouvement n°%s"|args:$mv_numero}}
+			</dl>
+			<p class="submit">{{:button type="submit" name="annuler" label="Annuler le mouvement" shape="delete"}}</p>
+		</fieldset>
+	</form>
+{{/if}}
+
+<h2 class="ruler">Historique</h2>
+<table class="list">
+	<thead><tr><th>Date et heure</th><th>Membre (id)</th><th>Action</th><th>Écriture</th><th>Détail</th></tr></thead>
+	<tbody>
+	{{#load type="audit" where="$$.id_mouvement = :id" :id=$mv_id order="id"}}
+		<tr>
+			<td>{{$le}}</td>
+			<td>{{$par}}</td>
+			<td>{{:include file="_action.html" action=$action}}</td>
+			<td>{{if $id_ecriture}}n°{{$id_ecriture}}{{/if}}</td>
+			<td>{{$commentaire}}{{if $erreur}} — {{$erreur}}{{/if}}</td>
+		</tr>
+	{{/load}}
+	</tbody>
+</table>
+
+{{/if}}
+
+{{:include file="_assets.html"}}
+{{:admin_footer}}
