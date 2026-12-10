@@ -138,5 +138,4 @@ Limite assumée : un administrateur Paheko peut techniquement modifier les donn�
 | Fonctionnalité | Priorité |
 | --- | --- |
 | Justificatif sur une période à cheval sur deux exercices | 2 |
-| Onglet « Aide » dans le module (et `doc_url`) | 2 |
 | Gestion de plusieurs caisses | 3 |

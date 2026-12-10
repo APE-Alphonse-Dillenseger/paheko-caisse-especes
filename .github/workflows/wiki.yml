@@ -1,0 +1,79 @@
+name: Wiki
+
+# Publie dans le wiki l'aide utilisateur et la documentation technique du dépôt.
+# Le dépôt est la seule source : toute modification faite directement dans le wiki est écrasée.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'modules/caisse_especes/aide.md'
+      - 'docs/technique/**'
+      - '.github/workflows/wiki.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  wiki:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Récupérer le wiki
+        run: |
+          git clone "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.wiki.git" wiki
+
+      - name: Générer les pages
+        run: |
+          set -e
+          depot="https://github.com/${{ github.repository }}"
+          bandeau() {
+            # $1 : chemin du fichier source dans le dépôt
+            printf '> Page générée automatiquement depuis [`%s`](%s/blob/main/%s). Modifiez ce fichier dans le dépôt, pas cette page.\n\n' "$1" "$depot" "$1"
+          }
+
+          # Pages générées précédemment : supprimées puis recréées, pour suivre les renommages
+          rm -f wiki/Guide-utilisateur.md wiki/Technique-*.md
+
+          { bandeau modules/caisse_especes/aide.md; cat modules/caisse_especes/aide.md; } > wiki/Guide-utilisateur.md
+
+          for f in docs/technique/*.md; do
+            nom="Technique-$(basename "$f")"
+            { bandeau "$f"; cat "$f"; } > "wiki/$nom"
+          done
+
+          # Accueil et barre latérale
+          {
+            echo "# Caisse espèces pour Paheko"
+            echo
+            echo "Extension Paheko de gestion d'une caisse espèces. Présentation et installation : [README]($depot#readme)."
+            echo
+            echo "## Utilisateurs"
+            echo
+            echo "- [[Guide utilisateur|Guide-utilisateur]]"
+            echo
+            echo "## Documentation technique"
+            echo
+            echo "Règles de gestion et arbitrages : [spécification]($depot/blob/main/docs/specification.md)."
+            echo
+            for f in docs/technique/*.md; do
+              titre="$(head -n 1 "$f" | sed 's/^# //')"
+              echo "- [[$titre|Technique-$(basename "$f" .md)]]"
+            done
+          } > wiki/Home.md
+          sed 's/^# .*/**Caisse espèces**/' wiki/Home.md > wiki/_Sidebar.md
+
+      - name: Publier
+        working-directory: wiki
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Wiki déjà à jour."
+          else
+            git commit -m "Mise à jour depuis ${GITHUB_SHA::7}"
+            git push
+          fi

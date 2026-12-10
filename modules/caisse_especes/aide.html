@@ -1,0 +1,11 @@
+{{* Aide du module : contenu de aide.md, aussi publié dans le wiki du dépôt *}}
+{{:admin_header title="Caisse espèces — Aide"}}
+{{:include file="_nav.html" current="aide"}}
+
+{{:read file="aide.md" assign="aide"}}
+<div class="web-content">
+	{{$aide|markdown|raw}}
+</div>
+
+{{:include file="_assets.html"}}
+{{:admin_footer}}
