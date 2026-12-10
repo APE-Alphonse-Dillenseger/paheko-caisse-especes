@@ -34,14 +34,22 @@ Pour une mise à jour, importer le nouveau zip : les données du module sont con
 - Le module est accessible aux membres ayant le droit d'**écriture en comptabilité**. Pour le réserver aux trésoriers, ne donner ce droit qu'à leur catégorie de membres.
 - La configuration et la purge du journal d'audit sont réservées aux **administrateurs** de Paheko (droit admin sur la configuration).
 
+## Documentation
+
+- [Guide utilisateur](../../wiki/Guide-utilisateur), aussi disponible dans l'onglet « Aide » du module.
+- [Spécification fonctionnelle](docs/specification.md) : règles de gestion et registre des arbitrages.
+- [Documentation technique](../../wiki) : architecture, modèle de données, pièges de Paheko, développement et publication.
+
 ## Structure du dépôt
 
 | Chemin | Contenu |
 | --- | --- |
 | `modules/caisse_especes/` | Code du module, avec l'arborescence attendue par l'import Paheko |
 | `docs/specification.md` | Spécification fonctionnelle et registre des arbitrages |
+| `docs/technique/` | Documentation technique, publiée dans le wiki |
 | `CHANGELOG.md` | Historique des versions |
 | `.github/workflows/release.yml` | Construction du zip à chaque tag `v*` |
+| `.github/workflows/wiki.yml` | Publication de l'aide et de la documentation technique dans le wiki |
 
 ## Développement
 
