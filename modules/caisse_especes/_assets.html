@@ -23,7 +23,7 @@
 // libellé construit depuis le modèle. Les contrôles qui comptent sont refaits côté serveur.
 (function () {
 	// Montants exprimés dans la plus petite unité de la monnaie ; data-decimales du formulaire de saisie (0 ou 2)
-	var formulaire = document.getElementById('saisie');
+	var formulaire = document.getElementById('saisie') || document.getElementById('controle');
 	var decimales = formulaire ? (parseInt(formulaire.dataset.decimales, 10) || 0) : 0;
 	var diviseur = Math.pow(10, decimales);
 	var devise = formulaire && formulaire.dataset.devise ? ' ' + formulaire.dataset.devise.trim() : '';
@@ -106,6 +106,37 @@
 		champDate.addEventListener('change', construireLibelle);
 		champComplement.addEventListener('input', construireLibelle);
 		if (!champLibelle.value) construireLibelle();
+	}
+
+	// --- Contrôle de caisse : le théorique et l'écart d'une coupure ne s'affichent qu'une fois son comptage saisi
+	var formControle = document.getElementById('controle');
+	if (formControle) {
+		var recalculerControle = function () {
+			var total = 0, complet = true;
+			formControle.querySelectorAll('tr[data-valeur]').forEach(function (tr) {
+				var champ = tr.querySelector('.compte');
+				var theorique = parseInt(tr.dataset.theorique, 10) || 0;
+				if (champ.value === '') {
+					complet = false;
+					tr.querySelector('.theorique').textContent = '';
+					tr.querySelector('.ecart-unites').textContent = '';
+					tr.querySelector('.ecart-montant').textContent = '';
+					return;
+				}
+				var ecart = (parseInt(champ.value, 10) || 0) - theorique;
+				var montant = ecart * parseInt(tr.dataset.valeur, 10);
+				total += montant;
+				tr.querySelector('.theorique').textContent = theorique;
+				tr.querySelector('.ecart-unites').textContent = ecart ? (ecart > 0 ? '+' : '') + ecart : '0';
+				tr.querySelector('.ecart-montant').textContent = montant ? (montant > 0 ? '+' : '') + fmt.format(montant) : '';
+				tr.querySelector('.ecart-unites').className = 'num ecart-unites ' + (ecart ? 'ko' : 'ok');
+			});
+			var cellule = document.getElementById('ecart_total');
+			cellule.textContent = complet ? (total > 0 ? '+' : '') + fmt.format(total) + devise : '';
+			cellule.className = 'num ' + (total ? 'ko' : 'ok');
+		};
+		formControle.addEventListener('input', recalculerControle);
+		recalculerControle();
 	}
 
 	document.querySelectorAll('select[data-sens-blocs]').forEach(appliquerSens);

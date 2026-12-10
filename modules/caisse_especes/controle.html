@@ -1,0 +1,178 @@
+{{* Contrôle de caisse : comptage physique par coupure, comparé au stock théorique.
+   Un écart crée un mouvement « écart de contrôle » qui aligne la caisse sur le comptage, avec une écriture
+   de régularisation : manquant au compte de charge configuré, excédent au compte de produit configuré. *}}
+{{:assign cfg=$module.config}}
+
+{{* Stock théorique actuel par coupure *}}
+{{:assign var="theorique" value=null}}
+{{if $module.table}}
+	{{#sql select="CAST(j.key AS INTEGER) AS valeur, SUM(CAST(j.value AS INTEGER)) AS nb" tables="%s AS m, json_each(m.document, '$.detail') AS j"|args:$module.table where="json_extract(m.document, '$.type') = 'mouvement'" group="j.key"}}
+		{{:assign var="theorique.%d"|args:$valeur value=$nb}}
+	{{/sql}}
+{{/if}}
+
+{{#form on="controler"}}
+	{{if !$cfg.compte_caisse}}
+		{{:error message="Le module doit d'abord être configuré."}}
+	{{/if}}
+	{{if !$_POST.id_year}}
+		{{:error message="Choisissez un exercice comptable."}}
+	{{/if}}
+
+	{{* Écart par coupure = compté − théorique ; chaque coupure configurée doit être comptée *}}
+	{{:assign var="ecarts" value=null}}
+	{{:assign var="comptage" value=null}}
+	{{:assign net=0 nb_ecarts=0}}
+	{{:assign var="saisis" value=null}}
+	{{#foreach from=$_POST.compte key="k" item="v"}}
+		{{:assign var="saisis.%s"|args:$k value=$v}}
+	{{/foreach}}
+	{{#foreach from=$cfg.coupures item="c"}}
+		{{if $c.valeur|intval > 0}}
+			{{:assign compte_saisi=null}}
+			{{:assign var="compte_saisi" from="saisis.%d"|args:$c.valeur}}
+			{{if $compte_saisi|trim === ''}}
+				{{:error message="Saisissez le nombre compté pour chaque coupure (0 s'il n'y en a pas)."}}
+			{{/if}}
+			{{:assign compte_n=$compte_saisi|intval th=0}}
+			{{if $compte_n < 0}}
+				{{:error message="Les quantités comptées doivent être positives."}}
+			{{/if}}
+			{{:assign var="th" from="theorique.%d"|args:$c.valeur}}
+			{{:assign ecart="%d-%d"|math:$compte_n:$th}}
+			{{:assign var="comptage.%d"|args:$c.valeur value=$compte_n}}
+			{{if $ecart != 0}}
+				{{:assign var="ecarts.%d"|args:$c.valeur value=$ecart}}
+				{{:assign net="%d+%d*%d"|math:$net:$c.valeur:$ecart nb_ecarts=1}}
+			{{/if}}
+		{{/if}}
+	{{/foreach}}
+
+	{{:assign date_jour=$_POST.date}}
+	{{:assign id_mouvement=null numero=null statut=null id_ecriture=null erreur=null}}
+
+	{{if $nb_ecarts}}
+		{{* Mouvement d'écart : numéro, référence et éventuelle écriture *}}
+		{{:assign numero=1}}
+		{{#sql select="COALESCE(MAX(CAST(json_extract(document, '$.numero') AS INTEGER)), 0) + 1 AS suivant" tables=$module.table where="json_extract(document, '$.type') = 'mouvement'"}}
+			{{:assign numero=$suivant}}
+		{{/sql}}
+		{{:assign ref_piece="%s%05d"|args:$cfg.prefixe:$numero}}
+		{{:assign libelle_date=$_POST.date|date:'d/m/Y'}}
+		{{:assign libelle="Écart de contrôle de caisse du %s"|args:$libelle_date}}
+
+		{{:assign compte=null statut="sans_ecriture" total=0}}
+		{{if $net < 0}}
+			{{:assign total="0-%d"|math:$net compte=$cfg.compte_manquant ecr_type="EXPENSE" ecr_debit=$cfg.compte_manquant ecr_credit=$cfg.compte_caisse}}
+		{{elseif $net > 0}}
+			{{:assign total=$net compte=$cfg.compte_excedent ecr_type="REVENUE" ecr_debit=$cfg.compte_caisse ecr_credit=$cfg.compte_excedent}}
+		{{/if}}
+
+		{{* Écart de montant nul (seulement une répartition différente des coupures) : pas d'écriture *}}
+		{{if $total > 0}}
+			{{if $module.config.decimales == 2}}
+				{{:assign montant_api=$total|money_raw}}
+			{{else}}
+				{{:assign montant_api=$total}}
+			{{/if}}
+			{{:assign date_fr=$_POST.date|date:'d/m/Y'}}
+			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type=$ecr_type date=$date_fr label=$libelle amount=$montant_api debit=$ecr_debit credit=$ecr_credit reference=$ref_piece notes=$_POST.commentaire|trim}}
+			{{if $result.id}}
+				{{:assign statut="comptabilise" id_ecriture=$result.id}}
+			{{else}}
+				{{:assign statut="erreur_envoi" erreur=$result.error}}
+			{{/if}}
+		{{/if}}
+
+		{{:save type="mouvement" numero=$numero ref_piece=$ref_piece date=$_POST.date sens="ecart" label=$libelle compte=$compte compte_caisse=$cfg.compte_caisse id_year=$_POST.id_year detail=$ecarts total=$total net=$net statut=$statut id_ecriture=$id_ecriture erreur=$erreur saisi_par=$logged_user.id saisi_le=$now|date:'Y-m-d H:i:s' assign_new_id="id_mouvement"}}
+		{{:save type="audit" action="creation" id_mouvement=$id_mouvement numero=$numero statut=$statut id_ecriture=$id_ecriture erreur=$erreur commentaire="Écart de contrôle de caisse" par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+	{{/if}}
+
+	{{:save type="controle" date=$_POST.date comptage=$comptage theorique=$theorique ecarts=$ecarts net=$net commentaire=$_POST.commentaire|trim id_mouvement=$id_mouvement numero_mouvement=$numero par=$logged_user.id le=$now|date:'Y-m-d H:i:s' assign_new_id="id_controle"}}
+	{{if $module.config.decimales == 2}}{{:assign net_aff=$net|money_raw}}{{else}}{{:assign net_aff=$net}}{{/if}}
+	{{:save type="audit" action="controle" id_mouvement=$id_mouvement numero=$numero statut=$statut id_ecriture=$id_ecriture commentaire="Écart constaté : %s. %s"|args:$net_aff:$_POST.commentaire par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+
+	{{:redirect url="%scontrole.html?ok=%d"|args:$module.url:$id_controle}}
+{{/form}}
+
+{{:admin_header title="Caisse espèces — Contrôle de caisse"}}
+{{:include file="_nav.html" current="controle"}}
+
+{{:form_errors}}
+
+{{if $_GET.ok && $module.table}}
+	{{#load id=$_GET.ok type="controle"}}
+		{{if !$numero_mouvement}}
+			<p class="block confirm">Contrôle enregistré : la caisse correspond au stock théorique.</p>
+		{{else}}
+			<p class="block alert">Contrôle enregistré avec un écart de {{:include file="_montant.html" v=$net}} {{:include file="_devise.html"}}. Le <a href="{{$module.url}}mouvement.html?id={{$id_mouvement}}">mouvement n°{{$numero_mouvement}}</a> aligne la caisse sur le comptage.</p>
+		{{/if}}
+	{{/load}}
+{{/if}}
+
+<p class="help">Comptez physiquement la caisse et saisissez le nombre d'unités de chaque coupure, sans regarder le stock théorique, qui s'affiche une fois le comptage saisi. En cas d'écart, un mouvement aligne la caisse sur le comptage et une écriture de régularisation est créée ({{$cfg.compte_manquant}} pour un manquant, {{$cfg.compte_excedent}} pour un excédent).</p>
+
+<form method="post" action="{{$module.url}}controle.html" id="controle" data-decimales="{{$cfg.decimales|intval}}" data-devise="{{:include file="_devise.html"}}">
+	<fieldset>
+		<legend>Comptage</legend>
+		<dl>
+			<dt><label for="f_date">Date</label></dt>
+			<dd><input type="date" name="date" id="f_date" value="{{$now|date:'Y-m-d'}}" required /></dd>
+			<dt><label for="f_year">Exercice</label></dt>
+			<dd>
+				<select name="id_year" id="f_year" required>
+					{{#years closed=false}}
+						<option value="{{$id}}">{{$label}}</option>
+					{{/years}}
+				</select>
+			</dd>
+		</dl>
+		<table class="list coupures">
+			<thead><tr><th>Coupure</th><th>Compté</th><th class="num">Théorique</th><th class="num">Écart (unités)</th><th class="num">Écart (montant)</th></tr></thead>
+			<tbody>
+			{{#foreach from=$cfg.coupures item="c"}}
+				{{if $c.valeur|intval > 0}}
+					{{:assign th=0}}
+					{{:assign var="th" from="theorique.%d"|args:$c.valeur}}
+					<tr data-valeur="{{$c.valeur}}" data-theorique="{{$th|intval}}">
+						<th>{{:include file="_montant.html" v=$c.valeur}}</th>
+						<td><input type="number" min="0" step="1" name="compte[{{$c.valeur}}]" class="compte" required /></td>
+						<td class="num theorique"></td>
+						<td class="num ecart-unites"></td>
+						<td class="num ecart-montant"></td>
+					</tr>
+				{{/if}}
+			{{/foreach}}
+			</tbody>
+			<tfoot><tr><th colspan="4">Écart total</th><td class="num" id="ecart_total"></td></tr></tfoot>
+		</table>
+		<dl>
+			<dt><label for="f_commentaire">Commentaire</label></dt>
+			<dd><input type="text" name="commentaire" id="f_commentaire" size="60" placeholder="Ex. : contrôle avant l'assemblée générale" /></dd>
+		</dl>
+	</fieldset>
+	<p class="submit">{{:button type="submit" name="controler" label="Enregistrer le contrôle" shape="right" class="main"}}</p>
+</form>
+
+{{if $module.table}}
+<h2 class="ruler">Contrôles précédents</h2>
+<table class="list">
+	<thead><tr><th>Date</th><th class="num">Écart</th><th>Mouvement d'écart</th><th>Commentaire</th><th>Saisi le</th></tr></thead>
+	<tbody>
+	{{#load type="controle" order="id DESC" limit=20}}
+		<tr>
+			<td>{{$date|date:'d/m/Y'}}</td>
+			<td class="num">{{if $net == 0}}<span class="ok">Aucun</span>{{else}}<span class="ko">{{:include file="_montant.html" v=$net}}</span>{{/if}}</td>
+			<td>{{if $id_mouvement}}<a href="{{$module.url}}mouvement.html?id={{$id_mouvement}}">n°{{$numero_mouvement}}</a>{{/if}}</td>
+			<td>{{$commentaire}}</td>
+			<td>{{$le}}</td>
+		</tr>
+	{{else}}
+		<tr><td colspan="5">Aucun contrôle pour l'instant.</td></tr>
+	{{/load}}
+	</tbody>
+</table>
+{{/if}}
+
+{{:include file="_assets.html"}}
+{{:admin_footer}}
