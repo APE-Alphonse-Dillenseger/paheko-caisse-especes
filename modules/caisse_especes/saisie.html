@@ -127,18 +127,20 @@
 			{{/if}}
 			{{:assign reste="%d+%d"|math:$stock:$n}}
 			{{if $reste < 0}}
-				{{:error message="Pas assez de coupures de %s en caisse : %d disponibles."|args:$valeur:$stock}}
+				{{if $module.config.decimales == 2}}{{:assign v_aff=$valeur|money_raw}}{{else}}{{:assign v_aff=$valeur}}{{/if}}
+				{{:error message="Pas assez de coupures de %s en caisse : %d disponibles."|args:$v_aff:$stock}}
 			{{/if}}
 		{{/if}}
 	{{/foreach}}
 
-	{{* Cohérence entre le sens et le montant net *}}
+	{{* Cohérence entre le sens et le montant net ; montant formaté pour les messages *}}
+	{{if $module.config.decimales == 2}}{{:assign net_aff=$net|money_raw}}{{else}}{{:assign net_aff=$net}}{{/if}}
 	{{if !$lignes}}
 		{{:error message="Saisissez au moins une coupure."}}
 	{{/if}}
 	{{if $sens == 'entree' || $sens == 'ouverture'}}
 		{{if $net <= 0}}
-			{{:error message="Pour une entrée, la caisse doit augmenter : le total net est de %d XPF."|args:$net}}
+			{{:error message="Pour une entrée, la caisse doit augmenter : le total net est de %s."|args:$net_aff}}
 		{{/if}}
 	{{/if}}
 	{{if $sens == 'ouverture' && $nb_sorties}}
@@ -146,11 +148,11 @@
 	{{/if}}
 	{{if $sens == 'sortie' || $sens == 'remise'}}
 		{{if $net >= 0}}
-			{{:error message="Pour une sortie ou une remise, la caisse doit diminuer : le total net est de %d XPF."|args:$net}}
+			{{:error message="Pour une sortie ou une remise, la caisse doit diminuer : le total net est de %s."|args:$net_aff}}
 		{{/if}}
 	{{/if}}
 	{{if $sens == 'monnaie' && $net != 0}}
-		{{:error message="Un change de monnaie doit avoir un total net nul : écart de %d XPF."|args:$net}}
+		{{:error message="Un change de monnaie doit avoir un total net nul : écart de %s."|args:$net_aff}}
 	{{/if}}
 
 	{{* Montant de l'écriture : valeur absolue du net *}}
@@ -158,6 +160,12 @@
 		{{:assign total="0-%d"|math:$net}}
 	{{else}}
 		{{:assign total=$net}}
+	{{/if}}
+	{{* Montant pour l'API Paheko : en unités de la monnaie, avec virgule décimale si besoin *}}
+	{{if $module.config.decimales == 2}}
+		{{:assign montant_api=$total|money_raw}}
+	{{else}}
+		{{:assign montant_api=$total}}
 	{{/if}}
 
 	{{* Numéro métier et référence de pièce *}}
@@ -173,9 +181,9 @@
 	{{:assign statut="sans_ecriture" id_ecriture=null erreur=null code=null}}
 	{{if $prefixe_compte}}
 		{{if $_POST.id_project && $sens != 'remise'}}
-			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type=$ecr_type date=$_POST.date|date:'d/m/Y' label=$_POST.label|trim amount=$total debit=$ecr_debit credit=$ecr_credit id_project=$_POST.id_project reference=$ref_piece notes="Créée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type=$ecr_type date=$_POST.date|date:'d/m/Y' label=$_POST.label|trim amount=$montant_api debit=$ecr_debit credit=$ecr_credit id_project=$_POST.id_project reference=$ref_piece notes="Créée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
 		{{else}}
-			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type=$ecr_type date=$_POST.date|date:'d/m/Y' label=$_POST.label|trim amount=$total debit=$ecr_debit credit=$ecr_credit reference=$ref_piece notes="Créée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type=$ecr_type date=$_POST.date|date:'d/m/Y' label=$_POST.label|trim amount=$montant_api debit=$ecr_debit credit=$ecr_credit reference=$ref_piece notes="Créée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
 		{{/if}}
 		{{if $result.id}}
 			{{:assign statut="comptabilise" id_ecriture=$result.id}}
@@ -186,7 +194,7 @@
 
 	{{:save type="mouvement" numero=$numero ref_piece=$ref_piece date=$_POST.date sens=$sens label=$_POST.label|trim compte=$compte compte_id=$compte_id compte_libelle=$compte_libelle compte_caisse=$cfg.compte_caisse id_year=$_POST.id_year id_project=$_POST.id_project id_modele=$_POST.id_modele origine=$_POST.origine deposant=$_POST.deposant|trim detail=$detail total=$total net=$net statut=$statut id_ecriture=$id_ecriture erreur=$erreur code_http=$code saisi_par=$logged_user.id saisi_le=$now|date:'Y-m-d H:i:s' assign_new_id="new_id"}}
 
-	{{:save type="audit" action="creation" id_mouvement=$new_id numero=$numero statut=$statut id_ecriture=$id_ecriture erreur=$erreur commentaire="%s %s : net %d XPF"|args:$sens:$_POST.label:$net par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+	{{:save type="audit" action="creation" id_mouvement=$new_id numero=$numero statut=$statut id_ecriture=$id_ecriture erreur=$erreur commentaire="%s %s : net %s"|args:$sens:$_POST.label:$net_aff par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
 
 	{{:redirect url="%s?ok=%d"|args:$module.url:$new_id}}
 {{/form}}
@@ -219,7 +227,7 @@
 	{{/if}}
 {{/if}}
 
-<form method="post" action="{{$module.url}}saisie.html" id="saisie">
+<form method="post" action="{{$module.url}}saisie.html" id="saisie" data-decimales="{{$cfg.decimales|intval}}" data-devise="{{:include file="_devise.html"}}">
 	<fieldset>
 		<legend>Mouvement</legend>
 		<dl>
@@ -351,7 +359,7 @@
 				{{:assign var="s_fond" from="stock.%d.fond"|args:$c.valeur}}
 				{{:assign var="s_depot" from="stock.%d.depot"|args:$c.valeur}}
 				<tr data-valeur="{{$c.valeur}}" data-stock="{{$s_nb|intval}}" data-depot="{{$s_depot|intval}}">
-					<th>{{$c.valeur}}</th>
+					<th>{{:include file="_montant.html" v=$c.valeur}}</th>
 					<td class="num">{{$s_nb|intval}}</td>
 					<td class="num">{{$s_fond|intval}}</td>
 					<td class="num">{{$s_depot|intval}}</td>

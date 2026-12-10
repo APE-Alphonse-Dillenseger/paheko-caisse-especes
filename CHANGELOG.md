@@ -1,5 +1,10 @@
 # Historique des versions
 
+## v2.4
+
+- Monnaies à décimales (euro…) : symbole et nombre de décimales (0 ou 2) dans la configuration. Les montants sont comptés dans la plus petite unité de la monnaie (franc, centime), ce qui garde des calculs exacts en entiers. Les données existantes en XPF restent valables sans migration.
+- Spécification : abandon de l'export CSV et de la génération PDF directe.
+
 ## v2.3 — 10/12/2026
 
 - Préparation de la publication : licence AGPL-3.0, documentation généralisée.

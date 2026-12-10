@@ -32,7 +32,8 @@ La caisse n'est jamais saisie directement : son contenu se déduit de la somme d
 
 | Concept | Définition |
 | --- | --- |
-| Coupure | Billet ou pièce XPF suivi, avec sa taille de paquet et son type (configuration) |
+| Coupure | Billet ou pièce suivi, avec sa taille de paquet et son type (configuration) |
+| Plus petite unité | Unité dans laquelle le module compte tous les montants et toutes les valeurs : le franc pour le XPF (0 décimale), le centime pour l'euro (2 décimales). Tous les calculs se font en entiers |
 | Mouvement | Changement du contenu de la caisse à une date : sens, libellé, contrepartie, net par coupure |
 | Net par coupure | Unités entrées moins unités sorties ; positif quand la caisse augmente |
 | Stock | Somme des nets d'une coupure sur tous les mouvements |
@@ -54,7 +55,7 @@ Exemple de sortie avec monnaie rendue : achat de 300 payé avec un billet de 1 0
 
 ## Règles de gestion
 
-- Le montant de l'écriture est la valeur absolue du net, recalculée côté serveur.
+- Le montant de l'écriture est la valeur absolue du net, recalculée côté serveur, puis convertie de la plus petite unité en unités de la monnaie pour l'API Paheko.
 - Le compte choisi doit exister et correspondre au sens (sélecteurs natifs Paheko filtrés sur `7*`, `6*`, `51*`).
 - Seules les coupures présentes dans la configuration sont acceptées.
 - Une sortie, une remise, un change ou une annulation ne peut pas retirer plus d'unités d'une coupure qu'il n'y en a en caisse.
@@ -72,6 +73,7 @@ Exemple de sortie avec monnaie rendue : achat de 300 payé avec un billet de 1 0
 | Compte bancaire proposé pour les remises | 512A |
 | Comptes d'écart de caisse (manquant / excédent) | 658 / 758 |
 | Préfixe de référence | CAISSE- |
+| Monnaie | Symbole (XPF) et nombre de décimales (0 ou 2) ; les décimales ne peuvent plus changer une fois des mouvements enregistrés |
 | Coupures (valeur, type, taille de paquet) | Billets 10 000, 5 000, 1 000, 500 (paquets de 10) ; pièces 200, 100, 50, 20, 10, 5 (rouleaux de 25) |
 | Identité de l'association | Nom (celui de l'association Paheko est proposé), adresse, e-mail, compte bancaire, ville de signature ; aucune valeur par défaut |
 
@@ -85,6 +87,7 @@ En-tête de l'association, puis pièces et billets (dans l'ordre de la configura
 
 - Construit à partir du journal du compte de caisse dans Paheko, pour couvrir aussi les écritures antérieures au module.
 - Période : depuis la dernière écriture qui crédite la caisse et débite un compte 51x (dépôt précédent), jusqu'à la remise.
+- Montants : Paheko stocke la comptabilité en centimes ; ils sont convertis dans la plus petite unité de la monnaie (division par 100 sans décimales, par 1 avec 2 décimales).
 - Soldes : début de période, mouvements de la période, solde avant remise, remise, solde après remise.
 - Une partie par projet analytique (celui de la ligne de contrepartie), avec toutes les lignes de la période, entrées et sorties, et le solde du projet ; les lignes sans projet à la fin.
 - Texte de présentation par projet (tarifs, numéro d'autorisation…), saisi à l'écran et mémorisé.
@@ -101,6 +104,9 @@ Limite assumée : un administrateur Paheko peut techniquement modifier les donn�
 
 | Date | Décision |
 | --- | --- |
+| 10/12/2026 | Abandon de l'export CSV des mouvements et de la génération PDF directe : l'impression des pages suffit |
+| 10/12/2026 | Monnaies à décimales : montants comptés dans la plus petite unité de la monnaie, nombre de décimales en configuration (0 ou 2) |
+| 10/12/2026 | Documentation : une seule source dans le dépôt ; aide utilisateur et documentation technique publiées dans le wiki par une action |
 | 10/12/2026 | Dépôt git public sous licence AGPL-3.0 ; zip construit par une action à chaque tag |
 | 10/12/2026 | Justificatif construit sur le journal du compte de caisse Paheko, depuis la dernière écriture caisse → banque ; il liste entrées et sorties |
 | 10/12/2026 | Déposant saisi à chaque remise ; il signe le justificatif comme mandataire sur le compte |
@@ -126,5 +132,3 @@ Limite assumée : un administrateur Paheko peut techniquement modifier les donn�
 | Justificatif sur une période à cheval sur deux exercices | 2 |
 | Onglet « Aide » dans le module (et `doc_url`) | 2 |
 | Gestion de plusieurs caisses | 3 |
-| Génération PDF directe, si Paheko le permet | 3 |
-| Export CSV des mouvements | 3 |

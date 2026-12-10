@@ -4,7 +4,7 @@ Extension [Paheko](https://paheko.cloud/) de gestion d'une caisse espèces pour 
 
 Chaque entrée ou sortie d'espèces est saisie avec son détail par coupure (billets et pièces), la caisse est recalculée en permanence, et l'écriture correspondante est créée automatiquement dans la comptabilité Paheko. Le module prépare aussi le bordereau de dépôt d'espèces et le justificatif de fonds demandés par la banque.
 
-Développée par l'association des parents d'élèves de l'école Alphonse Dillenseger (Dumbéa, Nouvelle-Calédonie), elle est configurée par défaut pour le franc pacifique (XPF) ; les coupures se changent dans la configuration.
+Développée par l'association des parents d'élèves de l'école Alphonse Dillenseger (Dumbéa, Nouvelle-Calédonie), elle est configurée par défaut pour le franc pacifique (XPF). Elle fonctionne aussi avec une monnaie à centimes comme l'euro : choisir 2 décimales et adapter les coupures dans la configuration, avant la première saisie.
 
 ## Fonctionnalités
 
