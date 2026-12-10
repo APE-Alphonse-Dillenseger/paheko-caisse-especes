@@ -82,7 +82,7 @@ Exemple de sortie avec monnaie rendue : achat de 300 payé avec un billet de 1 0
 
 ### Bordereau de dépôt d'espèces
 
-En-tête de l'association, puis pièces et billets (dans l'ordre de la configuration) avec nombre, montant et sous-total, puis total, nom du déposant et cadre pour le tampon de l'OPT. Généré à partir du détail de la remise.
+En-tête de l'association, puis pièces et billets (dans l'ordre de la configuration) avec nombre, montant et sous-total, puis total, nom du déposant et cadre pour le tampon de l'OPT. Généré à partir du détail de la remise. L'identité de l'association et le type de chaque coupure sont enregistrés avec la remise : un bordereau réimprimé plus tard reste identique même si la configuration change.
 
 ### Justificatif de fonds
 
@@ -93,6 +93,7 @@ En-tête de l'association, puis pièces et billets (dans l'ordre de la configura
 - Une partie par projet analytique (celui de la ligne de contrepartie), avec toutes les lignes de la période, entrées et sorties, et le solde du projet ; les lignes sans projet à la fin.
 - Texte de présentation par projet (tarifs, numéro d'autorisation…), saisi à l'écran et mémorisé.
 - Signature : ville de la configuration, date de la remise, déposant mandataire sur le compte.
+- Le justificatif est calculé à chaque affichage tant qu'il n'est pas figé. Le trésorier le fige une fois les textes vérifiés : son contenu (soldes, lignes, textes) est alors enregistré et réaffiché tel quel. Seul un administrateur de Paheko peut le défiger ; ces deux actions sont tracées.
 - Les pièces jointes (arrêté d'autorisation d'une loterie, par exemple) restent jointes à la main : un module ne peut pas envoyer de fichier par l'API.
 
 ## Contrôle de caisse
@@ -136,7 +137,6 @@ Limite assumée : un administrateur Paheko peut techniquement modifier les donn�
 
 | Fonctionnalité | Priorité |
 | --- | --- |
-| Figer le contenu des documents au moment de la remise | 2 |
 | Justificatif sur une période à cheval sur deux exercices | 2 |
 | Onglet « Aide » dans le module (et `doc_url`) | 2 |
 | Gestion de plusieurs caisses | 3 |

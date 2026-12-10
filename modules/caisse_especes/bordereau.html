@@ -1,10 +1,30 @@
 {{* Bordereau de dépôt d'espèces, page autonome prévue pour l'impression (ou l'enregistrement en PDF) *}}
 {{:assign cfg=$module.config}}
-{{:assign mv_id=null}}
+{{:assign mv_id=null mv_identite=null mv_types=null}}
 {{if $module.table}}
 	{{#load id=$_GET.id type="mouvement"}}
-		{{:assign mv_id=$id mv_numero=$numero mv_ref=$ref_piece mv_date=$date mv_sens=$sens mv_deposant=$deposant mv_detail=$detail mv_total=$total}}
+		{{:assign mv_id=$id mv_numero=$numero mv_ref=$ref_piece mv_date=$date mv_sens=$sens mv_deposant=$deposant mv_detail=$detail mv_total=$total mv_identite=$identite mv_types=$types_coupures}}
 	{{/load}}
+{{/if}}
+{{* Identité et types de coupures figés avec la remise ; à défaut (remises antérieures à la v2.6), la configuration actuelle *}}
+{{if $mv_identite}}
+	{{:assign identite=$mv_identite}}
+{{else}}
+	{{:assign var="identite" asso_nom=$cfg.asso_nom asso_adresse1=$cfg.asso_adresse1 asso_adresse2=$cfg.asso_adresse2 asso_email=$cfg.asso_email asso_compte=$cfg.asso_compte}}
+{{/if}}
+{{if $mv_types}}
+	{{:assign types=$mv_types}}
+{{else}}
+	{{:assign var="types" value=null}}
+	{{#foreach from=$cfg.coupures item="c"}}
+		{{if $c.valeur|intval > 0}}
+			{{if $c.type == 'piece'}}
+				{{:assign var="types.%d"|args:$c.valeur value="piece"}}
+			{{else}}
+				{{:assign var="types.%d"|args:$c.valeur value="billet"}}
+			{{/if}}
+		{{/if}}
+	{{/foreach}}
 {{/if}}
 <!DOCTYPE html>
 <html lang="fr">
@@ -34,11 +54,11 @@
 	<div class="actions"><button onclick="window.print()">Imprimer ou enregistrer en PDF</button></div>
 
 	<div class="entete">
-		<p>{{$cfg.asso_nom}}</p>
-		{{if $cfg.asso_adresse1}}<p>{{$cfg.asso_adresse1}}</p>{{/if}}
-		{{if $cfg.asso_adresse2}}<p>{{$cfg.asso_adresse2}}</p>{{/if}}
-		{{if $cfg.asso_email}}<p><strong>{{$cfg.asso_email}}</strong></p>{{/if}}
-		{{if $cfg.asso_compte}}<p>{{$cfg.asso_compte}}</p>{{/if}}
+		<p>{{$identite.asso_nom}}</p>
+		{{if $identite.asso_adresse1}}<p>{{$identite.asso_adresse1}}</p>{{/if}}
+		{{if $identite.asso_adresse2}}<p>{{$identite.asso_adresse2}}</p>{{/if}}
+		{{if $identite.asso_email}}<p><strong>{{$identite.asso_email}}</strong></p>{{/if}}
+		{{if $identite.asso_compte}}<p>{{$identite.asso_compte}}</p>{{/if}}
 	</div>
 
 	<h1>DÉPÔT D'ESPÈCES</h1>
@@ -52,17 +72,15 @@
 		<table>
 			<thead><tr><th>{{if $type_coupure == 'piece'}}PIÈCES{{else}}BILLETS{{/if}}</th><th class="num">NOMBRE</th><th class="num">MONTANT</th></tr></thead>
 			<tbody>
-			{{#foreach from=$cfg.coupures item="c"}}
-				{{:assign type_c="billet"}}
-				{{if $c.type == 'piece'}}{{:assign type_c="piece"}}{{/if}}
+			{{#foreach from=$types key="valeur_c" item="type_c"}}
 				{{if $type_c == $type_coupure}}
 					{{:assign nb=0}}
-					{{:assign var="nb" from="mv_detail.%s"|args:$c.valeur}}
+					{{:assign var="nb" from="mv_detail.%s"|args:$valeur_c}}
 					{{:assign nb="0-%d"|math:$nb}}
-					{{:assign montant="%d*%d"|math:$nb:$c.valeur}}
+					{{:assign montant="%d*%d"|math:$nb:$valeur_c}}
 					{{:assign sous_total="%d+%d"|math:$sous_total:$montant}}
 					<tr>
-						<td class="num">{{:include file="_montant.html" v=$c.valeur}}</td>
+						<td class="num">{{:include file="_montant.html" v=$valeur_c}}</td>
 						<td class="num">{{if $nb}}{{$nb}}{{/if}}</td>
 						<td class="num">{{if $nb}}{{:include file="_montant.html" v=$montant}}{{/if}}</td>
 					</tr>

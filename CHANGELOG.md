@@ -1,5 +1,10 @@
 # Historique des versions
 
+## v2.6 — 10/12/2026
+
+- Bordereau : l'identité de l'association et le type des coupures sont enregistrés avec chaque remise ; un bordereau réimprimé reste identique même si la configuration change.
+- Justificatif : bouton « Figer » qui enregistre son contenu ; il est ensuite réaffiché tel quel. Défigeage réservé aux administrateurs, actions tracées au journal.
+
 ## v2.5 — 10/12/2026
 
 - Contrôle de caisse : comptage par coupure, théorique révélé après saisie, mouvement « écart de contrôle » et écriture de régularisation (comptes d'écart de la configuration), historique des contrôles, dernier contrôle affiché dans l'état de la caisse.

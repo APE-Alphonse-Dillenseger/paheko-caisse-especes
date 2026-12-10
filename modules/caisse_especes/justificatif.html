@@ -1,6 +1,7 @@
 {{* Justificatif de fonds d'une remise en banque, construit à partir du journal du compte de caisse dans Paheko.
    Période : depuis le dépôt précédent (dernière écriture caisse → banque 51x), quel qu'en soit l'auteur.
-   Montants Paheko stockés en centimes : divisés par 100. *}}
+   Montants Paheko stockés en centimes, convertis dans la plus petite unité de la monnaie.
+   Un justificatif peut être figé : son contenu est alors enregistré et réaffiché tel quel, même si la comptabilité change. *}}
 {{:assign cfg=$module.config}}
 
 {{* Enregistrement du texte de présentation d'un projet *}}
@@ -18,6 +19,22 @@
 	{{/load}}
 {{/if}}
 
+{{* Justificatif figé ? *}}
+{{:assign fige=0}}
+{{if $mv_id}}
+	{{#load key="justificatif_%d"|args:$mv_id}}
+		{{:assign fige=1 doc=$contenu fige_le=$le fige_par=$par}}
+	{{/load}}
+{{/if}}
+
+{{* Défiger (administrateurs) : le justificatif redevient calculé depuis la comptabilité *}}
+{{#form on="defiger"}}
+	{{#restrict block=true section="config" level="admin"}}{{/restrict}}
+	{{:delete key="justificatif_%d"|args:$mv_id}}
+	{{:save type="audit" action="justificatif_defige" id_mouvement=$mv_id commentaire="Justificatif de la remise %s défigé"|args:$mv_ref par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+	{{:redirect url="%sjustificatif.html?id=%d"|args:$module.url:$mv_id}}
+{{/form}}
+
 {{* Écriture de la remise (T) *}}
 {{:assign t_id=null}}
 {{if $mv_ecriture}}
@@ -30,7 +47,7 @@
 {{:assign div_compta=100}}
 {{if $cfg.decimales == 2}}{{:assign div_compta=1}}{{/if}}
 
-{{if $t_id}}
+{{if $t_id && !$fige}}
 	{{* Lignes du compte de caisse, et conditions « avant la remise » *}}
 	{{:assign filtre_caisse="l.id_account IN (SELECT id FROM acc_accounts WHERE code = :caisse)"}}
 	{{:assign avant_t="(t.date < (SELECT date FROM acc_transactions WHERE id = %d) OR (t.date = (SELECT date FROM acc_transactions WHERE id = %d) AND t.id < %d))"|args:$t_id:$t_id:$t_id}}
@@ -74,7 +91,47 @@
 		{{:assign remise=$s}}
 	{{/sql}}
 	{{:assign solde_apres="%d-%d"|math:$solde_avant:$remise}}
+
+	{{* Contenu du justificatif, rassemblé dans $doc pour l'affichage et pour pouvoir le figer *}}
+	{{:assign var="doc" remise=$remise date=$t_date reference=$mv_ref caisse=$mv_caisse meme_exercice=$meme_exercice date_precedent=$p_date solde_debut=$solde_debut mouvements_periode=$mouvements_periode solde_avant=$solde_avant solde_apres=$solde_apres asso_nom=$cfg.asso_nom ville=$cfg.ville deposant=$mv_deposant}}
+	{{:assign gi=0}}
+	{{#sql select="projet, SUM(montant) AS total, SUM(CASE WHEN montant > 0 THEN montant ELSE 0 END) AS entrees, SUM(CASE WHEN montant < 0 THEN montant ELSE 0 END) AS sorties" tables=$base_lignes :caisse=$mv_caisse group="projet" order="projet = 0, projet"}}
+		{{:assign g_projet=$projet g_total=$total g_entrees=$entrees g_sorties=$sorties g_nom="Sans projet analytique" g_texte=""}}
+		{{if $g_projet}}
+			{{#sql select="code, label" tables="acc_projects" where="id = %d"|args:$g_projet}}
+				{{:assign g_nom="%s — %s"|args:$code:$label}}
+			{{/sql}}
+		{{/if}}
+		{{#load key="projet_%d"|args:$g_projet}}
+			{{:assign g_texte=$texte}}
+		{{/load}}
+		{{:assign var="doc.groupes.%d.projet"|args:$gi value=$g_projet}}
+		{{:assign var="doc.groupes.%d.nom"|args:$gi value=$g_nom}}
+		{{:assign var="doc.groupes.%d.texte"|args:$gi value=$g_texte}}
+		{{:assign var="doc.groupes.%d.total"|args:$gi value=$g_total}}
+		{{:assign var="doc.groupes.%d.entrees"|args:$gi value=$g_entrees}}
+		{{:assign var="doc.groupes.%d.sorties"|args:$gi value=$g_sorties}}
+		{{:assign li=0}}
+		{{#sql select="date, libelle, montant" tables=$base_lignes :caisse=$mv_caisse where="projet = %d"|args:$g_projet order="date, id_t"}}
+			{{:assign var="doc.groupes.%d.lignes.%d.date"|args:$gi:$li value=$date}}
+			{{:assign var="doc.groupes.%d.lignes.%d.libelle"|args:$gi:$li value=$libelle}}
+			{{:assign var="doc.groupes.%d.lignes.%d.montant"|args:$gi:$li value=$montant}}
+			{{:assign li="%d+1"|math:$li}}
+		{{/sql}}
+		{{:assign gi="%d+1"|math:$gi}}
+	{{/sql}}
 {{/if}}
+
+{{* Figer : le contenu calculé est enregistré avec la remise *}}
+{{#form on="figer"}}
+	{{if $fige || !$t_id}}
+		{{:error message="Ce justificatif ne peut pas être figé."}}
+	{{/if}}
+	{{:save key="justificatif_%d"|args:$mv_id type="justificatif" id_mouvement=$mv_id contenu=$doc par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+	{{:save type="audit" action="justificatif_fige" id_mouvement=$mv_id commentaire="Justificatif de la remise %s figé"|args:$mv_ref par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+	{{:redirect url="%sjustificatif.html?id=%d"|args:$module.url:$mv_id}}
+{{/form}}
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -101,69 +158,76 @@
 <body>
 {{if !$mv_id || $mv_sens != 'remise'}}
 	<p>Ce document n'existe que pour une remise en banque.</p>
-{{elseif !$t_id}}
+{{elseif !$fige && !$t_id}}
 	<p>L'écriture de cette remise est introuvable en comptabilité : recréez-la depuis la fiche du mouvement avant de générer le justificatif.</p>
 {{else}}
-	<div class="ecran"><button onclick="window.print()">Imprimer ou enregistrer en PDF</button> Les cadres gris ne s'impriment pas.</div>
+	<div class="ecran">
+		<button onclick="window.print()">Imprimer ou enregistrer en PDF</button> Les cadres gris ne s'impriment pas.
+		{{if $fige}}
+			<p><strong>Justificatif figé</strong> le {{$fige_le}} par le membre n°{{$fige_par}} : il est réaffiché tel quel, même si la comptabilité change.</p>
+			{{#restrict section="config" level="admin"}}
+			<form method="post" action="{{$module.url}}justificatif.html?id={{$mv_id}}">
+				{{:button type="submit" name="defiger" label="Défiger (administrateurs)"}} Le justificatif sera de nouveau calculé depuis la comptabilité.
+			</form>
+			{{/restrict}}
+		{{else}}
+			<p>Ce justificatif est calculé depuis la comptabilité à chaque affichage. Une fois les textes vérifiés, figez-le pour conserver la version remise à la banque.</p>
+			<form method="post" action="{{$module.url}}justificatif.html?id={{$mv_id}}">
+				{{:button type="submit" name="figer" label="Figer ce justificatif" class="main"}}
+			</form>
+		{{/if}}
+	</div>
 
-	<h1>Justificatif de dépôt {{$cfg.asso_nom}}</h1>
-	<p class="sous-titre">Dépôt de {{:include file="_montant.html" v=$remise}} {{:include file="_devise.html"}} réalisé le {{$t_date|date:'d/m/Y'}} (référence {{$mv_ref}})</p>
+	<h1>Justificatif de dépôt {{$doc.asso_nom}}</h1>
+	<p class="sous-titre">Dépôt de {{:include file="_montant.html" v=$doc.remise}} {{:include file="_devise.html"}} réalisé le {{$doc.date|date:'d/m/Y'}} (référence {{$doc.reference}})</p>
 
-	<h2>Journal du compte caisse ({{$mv_caisse}})</h2>
-	{{if $meme_exercice}}
-		<p>Extrait du journal de caisse depuis le {{$p_date|date:'d/m/Y'}}, date du dépôt précédent.</p>
+	<h2>Journal du compte caisse ({{$doc.caisse}})</h2>
+	{{if $doc.meme_exercice}}
+		<p>Extrait du journal de caisse depuis le {{$doc.date_precedent|date:'d/m/Y'}}, date du dépôt précédent.</p>
 	{{else}}
-		<p>Extrait du journal de caisse depuis le début de l'exercice{{if $p_id}} (le dépôt précédent, du {{$p_date|date:'d/m/Y'}}, appartient à l'exercice antérieur){{/if}}.</p>
+		<p>Extrait du journal de caisse depuis le début de l'exercice{{if $doc.date_precedent}} (le dépôt précédent, du {{$doc.date_precedent|date:'d/m/Y'}}, appartient à l'exercice antérieur){{/if}}.</p>
 	{{/if}}
 	<table class="soldes">
-		<tr><td>Solde de caisse {{if $meme_exercice}}au {{$p_date|date:'d/m/Y'}}, après le dépôt précédent{{else}}en début de période{{/if}}</td><td class="num">{{:include file="_montant.html" v=$solde_debut}} {{:include file="_devise.html"}}</td></tr>
-		<tr><td>Mouvements de la période</td><td class="num">{{:include file="_montant.html" v=$mouvements_periode}} {{:include file="_devise.html"}}</td></tr>
-		<tr><td>Solde au {{$t_date|date:'d/m/Y'}} avant remise</td><td class="num">{{:include file="_montant.html" v=$solde_avant}} {{:include file="_devise.html"}}</td></tr>
-		<tr><td>Montant de la remise</td><td class="num">{{:include file="_montant.html" v=$remise}} {{:include file="_devise.html"}}</td></tr>
-		<tr class="total"><td>Solde de caisse après remise</td><td class="num">{{:include file="_montant.html" v=$solde_apres}} {{:include file="_devise.html"}}</td></tr>
+		<tr><td>Solde de caisse {{if $doc.meme_exercice}}au {{$doc.date_precedent|date:'d/m/Y'}}, après le dépôt précédent{{else}}en début de période{{/if}}</td><td class="num">{{:include file="_montant.html" v=$doc.solde_debut}} {{:include file="_devise.html"}}</td></tr>
+		<tr><td>Mouvements de la période</td><td class="num">{{:include file="_montant.html" v=$doc.mouvements_periode}} {{:include file="_devise.html"}}</td></tr>
+		<tr><td>Solde au {{$doc.date|date:'d/m/Y'}} avant remise</td><td class="num">{{:include file="_montant.html" v=$doc.solde_avant}} {{:include file="_devise.html"}}</td></tr>
+		<tr><td>Montant de la remise</td><td class="num">{{:include file="_montant.html" v=$doc.remise}} {{:include file="_devise.html"}}</td></tr>
+		<tr class="total"><td>Solde de caisse après remise</td><td class="num">{{:include file="_montant.html" v=$doc.solde_apres}} {{:include file="_devise.html"}}</td></tr>
 	</table>
 
-	{{* Une partie par projet analytique ; les lignes sans projet en dernier *}}
-	{{#sql select="projet, SUM(montant) AS total, SUM(CASE WHEN montant > 0 THEN montant ELSE 0 END) AS entrees, SUM(CASE WHEN montant < 0 THEN montant ELSE 0 END) AS sorties" tables=$base_lignes :caisse=$mv_caisse group="projet" order="projet = 0, projet"}}
-		{{:assign g_projet=$projet g_total=$total g_entrees=$entrees g_sorties=$sorties g_nom="Sans projet analytique" g_texte=""}}
-		{{if $g_projet}}
-			{{#sql select="code, label" tables="acc_projects" where="id = %d"|args:$g_projet}}
-				{{:assign g_nom="%s — %s"|args:$code:$label}}
-			{{/sql}}
-		{{/if}}
-		{{#load key="projet_%d"|args:$g_projet}}
-			{{:assign g_texte=$texte}}
-		{{/load}}
-
-		<h2>{{$g_nom}}</h2>
-		{{if $g_texte}}<p class="texte">{{$g_texte|escape|nl2br}}</p>{{/if}}
+	{{if !$doc.groupes}}
+		<p>Aucun mouvement de caisse sur la période.</p>
+	{{/if}}
+	{{#foreach from=$doc.groupes item="g"}}
+		<h2>{{$g.nom}}</h2>
+		{{if $g.texte}}<p class="texte">{{$g.texte|escape|nl2br}}</p>{{/if}}
+		{{if !$fige}}
 		<form method="post" action="{{$module.url}}justificatif.html?id={{$mv_id}}" class="ecran">
-			<input type="hidden" name="id_project" value="{{$g_projet}}" />
-			<label>Texte de présentation : <input type="text" name="texte_projet" value="{{$g_texte}}" size="70" placeholder="Ex. : tarifs, numéro d'autorisation…" /></label>
+			<input type="hidden" name="id_project" value="{{$g.projet}}" />
+			<label>Texte de présentation : <input type="text" name="texte_projet" value="{{$g.texte}}" size="70" placeholder="Ex. : tarifs, numéro d'autorisation…" /></label>
 			{{:button type="submit" name="texte" label="Enregistrer"}}
 		</form>
+		{{/if}}
 		<table>
 			<thead><tr><th>Date</th><th>Libellé</th><th class="num">Montant</th></tr></thead>
 			<tbody>
-			{{#sql select="date, libelle, montant" tables=$base_lignes :caisse=$mv_caisse where="projet = %d"|args:$g_projet order="date, id_t"}}
-				<tr><td>{{$date|date:'d/m/Y'}}</td><td>{{$libelle}}</td><td class="num">{{:include file="_montant.html" v=$montant}}</td></tr>
-			{{/sql}}
+			{{#foreach from=$g.lignes item="l"}}
+				<tr><td>{{$l.date|date:'d/m/Y'}}</td><td>{{$l.libelle}}</td><td class="num">{{:include file="_montant.html" v=$l.montant}}</td></tr>
+			{{/foreach}}
 			</tbody>
 			<tfoot>
-				{{if $g_sorties}}
-				<tr><td></td><td>Entrées</td><td class="num">{{:include file="_montant.html" v=$g_entrees}}</td></tr>
-				<tr><td></td><td>Sorties</td><td class="num">{{:include file="_montant.html" v=$g_sorties}}</td></tr>
+				{{if $g.sorties}}
+				<tr><td></td><td>Entrées</td><td class="num">{{:include file="_montant.html" v=$g.entrees}}</td></tr>
+				<tr><td></td><td>Sorties</td><td class="num">{{:include file="_montant.html" v=$g.sorties}}</td></tr>
 				{{/if}}
-				<tr class="total"><td></td><td>Solde du projet sur la période</td><td class="num">{{if $g_total > 0}}+{{/if}}{{:include file="_montant.html" v=$g_total}} {{:include file="_devise.html"}}</td></tr>
+				<tr class="total"><td></td><td>Solde du projet sur la période</td><td class="num">{{if $g.total > 0}}+{{/if}}{{:include file="_montant.html" v=$g.total}} {{:include file="_devise.html"}}</td></tr>
 			</tfoot>
 		</table>
-	{{else}}
-		<p>Aucun mouvement de caisse sur la période.</p>
-	{{/sql}}
+	{{/foreach}}
 
 	<p class="signature">
-		Fait à {{$cfg.ville}} le {{$t_date|date:'d/m/Y'}}<br />
-		{{$mv_deposant}}, mandataire sur le compte
+		Fait à {{$doc.ville}} le {{$doc.date|date:'d/m/Y'}}<br />
+		{{$doc.deposant}}, mandataire sur le compte
 	</p>
 {{/if}}
 </body>
