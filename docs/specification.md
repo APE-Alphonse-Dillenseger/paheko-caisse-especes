@@ -50,6 +50,7 @@ La caisse n'est jamais saisie directement : son contenu se déduit de la somme d
 | Change de monnaie | Nul | Aucune | — |
 | Ouverture | Positif, entrées uniquement | Aucune | — ; seulement pour le premier mouvement |
 | Annulation | Inverse du mouvement annulé | Écriture inverse, si l'écriture d'origine existe | Celui du mouvement annulé |
+| Écart de contrôle | Écart entre comptage et stock théorique | Manquant : charge / 530 ; excédent : 530 / produit ; aucune si l'écart de montant est nul | Comptes d'écart de la configuration (658 / 758 par défaut) |
 
 Exemple de sortie avec monnaie rendue : achat de 300 payé avec un billet de 1 000 → sort 1 × 1 000, entre 1 × 500 et 1 × 200, net −300.
 
@@ -94,9 +95,17 @@ En-tête de l'association, puis pièces et billets (dans l'ordre de la configura
 - Signature : ville de la configuration, date de la remise, déposant mandataire sur le compte.
 - Les pièces jointes (arrêté d'autorisation d'une loterie, par exemple) restent jointes à la main : un module ne peut pas envoyer de fichier par l'API.
 
+## Contrôle de caisse
+
+- Le trésorier saisit le nombre compté de chaque coupure ; le stock théorique et l'écart d'une coupure ne s'affichent qu'une fois son comptage saisi, pour ne pas influencer le comptage.
+- Toutes les coupures de la configuration doivent être comptées (0 s'il n'y en a pas).
+- Sans écart, le contrôle est simplement enregistré. Avec un écart, un mouvement « écart de contrôle » aligne la caisse sur le comptage, coupure par coupure, et une écriture de régularisation est créée pour l'écart de montant.
+- Un écart de répartition sans écart de montant (par exemple deux pièces de 50 comptées à la place d'une pièce de 100) crée le mouvement sans écriture.
+- Chaque contrôle est conservé (comptage, théorique, écarts, commentaire) et l'état de la caisse affiche la date et le résultat du dernier.
+
 ## Journal d'audit
 
-Chaque action est tracée : création, annulation, recréation d'écriture, échec, configuration, modèles, textes de projet, purge. Le journal n'est jamais modifié ; un administrateur peut le purger (en totalité ou avant une date), et la purge elle-même reste tracée.
+Chaque action est tracée : création, annulation, recréation d'écriture, échec, contrôle de caisse, configuration, modèles, textes de projet, purge. Une incohérence avec la comptabilité (écriture supprimée ou remplacée) est inscrite une fois, quand elle est détectée à l'affichage de l'état de la caisse ou de la fiche du mouvement. Le journal n'est jamais modifié ; un administrateur peut le purger (en totalité ou avant une date), et la purge elle-même reste tracée.
 
 Limite assumée : un administrateur Paheko peut techniquement modifier les données du module. La garantie forte reste la comptabilité Paheko.
 
@@ -127,7 +136,6 @@ Limite assumée : un administrateur Paheko peut techniquement modifier les donn�
 
 | Fonctionnalité | Priorité |
 | --- | --- |
-| Contrôle de caisse (comptage physique, écart, écriture d'écart) | 1 |
 | Figer le contenu des documents au moment de la remise | 2 |
 | Justificatif sur une période à cheval sur deux exercices | 2 |
 | Onglet « Aide » dans le module (et `doc_url`) | 2 |

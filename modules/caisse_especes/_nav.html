@@ -3,6 +3,7 @@
 	<ul>
 		<li{{if $current == 'tableau'}} class="current"{{/if}}><a href="{{$module.url}}">État de la caisse</a></li>
 		<li{{if $current == 'saisie'}} class="current"{{/if}}><a href="{{$module.url}}saisie.html">Nouveau mouvement</a></li>
+		<li{{if $current == 'controle'}} class="current"{{/if}}><a href="{{$module.url}}controle.html">Contrôle de caisse</a></li>
 		<li{{if $current == 'modeles'}} class="current"{{/if}}><a href="{{$module.url}}modeles.html">Modèles de saisie</a></li>
 		<li{{if $current == 'audit'}} class="current"{{/if}}><a href="{{$module.url}}audit.html">Journal d'audit</a></li>
 		{{#restrict section="config" level="admin"}}
