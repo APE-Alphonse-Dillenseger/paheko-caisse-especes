@@ -50,13 +50,13 @@
 	<tbody>
 	{{#sql select="valeur, nb, valeur * nb AS montant, taille, nb / taille AS paquets, (nb / taille) * taille * valeur AS a_deposer, nb % taille AS reste, (nb % taille) * valeur AS montant_reste" tables=$base where="nb != 0" order="valeur DESC"}}
 		<tr>
-			<th class="num">{{$valeur}}</th>
+			<th class="num">{{:include file="_montant.html" v=$valeur}}</th>
 			<td class="num">{{$nb}}</td>
-			<td class="num">{{$montant}}</td>
+			<td class="num">{{:include file="_montant.html" v=$montant}}</td>
 			<td class="num">{{$paquets}} × {{$taille}}</td>
-			<td class="num">{{$a_deposer}}</td>
+			<td class="num">{{:include file="_montant.html" v=$a_deposer}}</td>
 			<td class="num">{{$reste}}</td>
-			<td class="num">{{$montant_reste}}</td>
+			<td class="num">{{:include file="_montant.html" v=$montant_reste}}</td>
 		</tr>
 	{{else}}
 		<tr><td colspan="7">La caisse est vide.</td></tr>
@@ -66,11 +66,11 @@
 	{{#sql select="SUM(valeur * nb) AS total, SUM((nb / taille) * taille * valeur) AS total_depot, SUM((nb % taille) * valeur) AS total_reste" tables=$base}}
 		<tr>
 			<th>Total</th><td></td>
-			<td class="num"><strong>{{$total}}</strong></td>
+			<td class="num"><strong>{{:include file="_montant.html" v=$total}}</strong></td>
 			<td></td>
-			<td class="num"><strong>{{$total_depot}}</strong></td>
+			<td class="num"><strong>{{:include file="_montant.html" v=$total_depot}}</strong></td>
 			<td></td>
-			<td class="num"><strong>{{$total_reste}}</strong></td>
+			<td class="num"><strong>{{:include file="_montant.html" v=$total_reste}}</strong></td>
 		</tr>
 	{{/sql}}
 	</tfoot>
@@ -88,7 +88,7 @@
 			<td>{{:include file="_sens.html" sens=$sens}}{{if $annule_par}} <em>(annulé par n°{{$annule_par}})</em>{{/if}}</td>
 			<td>{{$label}}</td>
 			<td>{{$compte}}</td>
-			<td class="num">{{$net}}</td>
+			<td class="num">{{:include file="_montant.html" v=$net}}</td>
 			<td>{{if $id_ecriture}}n°{{$id_ecriture}} ({{$ref_piece}}){{elseif $statut == 'erreur_envoi'}}<span class="ko">Erreur : {{$erreur}}</span>{{/if}}</td>
 			<td>
 			{{:assign sans_ecr=0}}

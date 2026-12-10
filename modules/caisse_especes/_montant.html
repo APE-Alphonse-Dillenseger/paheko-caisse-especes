@@ -1,0 +1,2 @@
+{{* Affiche un montant exprimé dans la plus petite unité de la monnaie (franc pour le XPF, centime pour l'euro).
+   Paramètre : v *}}{{if $module.config.decimales == 2}}{{$v|money_raw}}{{else}}{{$v}}{{/if}}

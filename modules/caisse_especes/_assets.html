@@ -22,7 +22,13 @@
 // Confort de saisie : affichage des champs selon le sens, total net en direct,
 // libellé construit depuis le modèle. Les contrôles qui comptent sont refaits côté serveur.
 (function () {
-	var fmt = new Intl.NumberFormat('fr-FR');
+	// Montants exprimés dans la plus petite unité de la monnaie ; data-decimales du formulaire de saisie (0 ou 2)
+	var formulaire = document.getElementById('saisie');
+	var decimales = formulaire ? (parseInt(formulaire.dataset.decimales, 10) || 0) : 0;
+	var diviseur = Math.pow(10, decimales);
+	var devise = formulaire && formulaire.dataset.devise ? ' ' + formulaire.dataset.devise.trim() : '';
+	var fmtNombre = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: decimales, maximumFractionDigits: decimales });
+	var fmt = { format: function (v) { return fmtNombre.format(v / diviseur); } };
 
 	// --- Affichage des blocs selon le sens (pages de saisie et des modèles)
 	// Un élément portant data-pour-sens="entree sortie" n'est visible que pour ces sens.
@@ -59,7 +65,7 @@
 			var sens = document.getElementById('f_sens').value;
 			var attendu = { entree: total > 0, ouverture: total > 0, sortie: total < 0, remise: total < 0, monnaie: total === 0 }[sens];
 			var cellule = document.getElementById('total');
-			cellule.textContent = (total > 0 ? '+' : '') + fmt.format(total) + ' XPF';
+			cellule.textContent = (total > 0 ? '+' : '') + fmt.format(total) + devise;
 			cellule.className = 'num ' + (attendu ? 'ok' : 'ko');
 		};
 		form.addEventListener('input', recalculer);

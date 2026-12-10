@@ -62,23 +62,23 @@
 					{{:assign montant="%d*%d"|math:$nb:$c.valeur}}
 					{{:assign sous_total="%d+%d"|math:$sous_total:$montant}}
 					<tr>
-						<td class="num">{{$c.valeur}}</td>
+						<td class="num">{{:include file="_montant.html" v=$c.valeur}}</td>
 						<td class="num">{{if $nb}}{{$nb}}{{/if}}</td>
-						<td class="num">{{if $nb}}{{$montant}}{{/if}}</td>
+						<td class="num">{{if $nb}}{{:include file="_montant.html" v=$montant}}{{/if}}</td>
 					</tr>
 				{{/if}}
 			{{/foreach}}
-			<tr class="sous-total"><th>SOUS TOTAL</th><td></td><td class="num">{{$sous_total}}</td></tr>
+			<tr class="sous-total"><th>SOUS TOTAL</th><td></td><td class="num">{{:include file="_montant.html" v=$sous_total}}</td></tr>
 			</tbody>
 		</table>
 		{{:assign total_general="%d+%d"|math:$total_general:$sous_total}}
 	{{/foreach}}
 
 	<table>
-		<tr class="total"><th>TOTAL</th><td></td><td class="num">{{$total_general}}</td></tr>
+		<tr class="total"><th>TOTAL</th><td></td><td class="num">{{:include file="_montant.html" v=$total_general}} {{:include file="_devise.html"}}</td></tr>
 	</table>
 	{{if $total_general != $mv_total}}
-		<p><strong>Attention :</strong> le total des coupures ({{$total_general}}) diffère du montant de la remise ({{$mv_total}}). Vérifiez le type des coupures dans la configuration.</p>
+		<p><strong>Attention :</strong> le total des coupures ({{:include file="_montant.html" v=$total_general}}) diffère du montant de la remise ({{:include file="_montant.html" v=$mv_total}}). Vérifiez le type des coupures dans la configuration.</p>
 	{{/if}}
 
 	<div class="signature">

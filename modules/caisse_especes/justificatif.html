@@ -26,6 +26,10 @@
 	{{/sql}}
 {{/if}}
 
+{{* Paheko stocke les montants en centimes : division par 100 pour une monnaie sans décimales, par 1 pour une monnaie à centimes *}}
+{{:assign div_compta=100}}
+{{if $cfg.decimales == 2}}{{:assign div_compta=1}}{{/if}}
+
 {{if $t_id}}
 	{{* Lignes du compte de caisse, et conditions « avant la remise » *}}
 	{{:assign filtre_caisse="l.id_account IN (SELECT id FROM acc_accounts WHERE code = :caisse)"}}
@@ -52,12 +56,12 @@
 
 	{{* Solde de caisse au dépôt précédent *}}
 	{{:assign solde_debut=0}}
-	{{#sql select="COALESCE(SUM(l.debit - l.credit), 0) / 100 AS s" tables="acc_transactions_lines AS l INNER JOIN acc_transactions AS t ON t.id = l.id_transaction" where="%s AND t.id_year = %d AND %s"|args:$filtre_caisse:$t_year:$jusqua_p :caisse=$mv_caisse}}
+	{{#sql select="COALESCE(SUM(l.debit - l.credit), 0) / %d AS s"|args:$div_compta tables="acc_transactions_lines AS l INNER JOIN acc_transactions AS t ON t.id = l.id_transaction" where="%s AND t.id_year = %d AND %s"|args:$filtre_caisse:$t_year:$jusqua_p :caisse=$mv_caisse}}
 		{{:assign solde_debut=$s}}
 	{{/sql}}
 
 	{{* Lignes de la période, avec le projet analytique de la ligne de contrepartie *}}
-	{{:assign base_lignes="(SELECT t.id AS id_t, t.date AS date, t.label AS libelle, (l.debit - l.credit) / 100 AS montant, COALESCE((SELECT MAX(l2.id_project) FROM acc_transactions_lines AS l2 WHERE l2.id_transaction = t.id AND l2.id != l.id), 0) AS projet FROM acc_transactions_lines AS l INNER JOIN acc_transactions AS t ON t.id = l.id_transaction WHERE %s AND t.id_year = %d AND %s AND %s) AS x"|args:$filtre_caisse:$t_year:$apres_p:$avant_t}}
+	{{:assign base_lignes="(SELECT t.id AS id_t, t.date AS date, t.label AS libelle, (l.debit - l.credit) / %d AS montant, COALESCE((SELECT MAX(l2.id_project) FROM acc_transactions_lines AS l2 WHERE l2.id_transaction = t.id AND l2.id != l.id), 0) AS projet FROM acc_transactions_lines AS l INNER JOIN acc_transactions AS t ON t.id = l.id_transaction WHERE %s AND t.id_year = %d AND %s AND %s) AS x"|args:$div_compta:$filtre_caisse:$t_year:$apres_p:$avant_t}}
 
 	{{:assign mouvements_periode=0}}
 	{{#sql select="COALESCE(SUM(montant), 0) AS s" tables=$base_lignes :caisse=$mv_caisse}}
@@ -66,7 +70,7 @@
 	{{:assign solde_avant="%d+%d"|math:$solde_debut:$mouvements_periode}}
 
 	{{:assign remise=0}}
-	{{#sql select="COALESCE(SUM(l.credit - l.debit), 0) / 100 AS s" tables="acc_transactions_lines AS l" where="l.id_transaction = %d AND %s"|args:$t_id:$filtre_caisse :caisse=$mv_caisse}}
+	{{#sql select="COALESCE(SUM(l.credit - l.debit), 0) / %d AS s"|args:$div_compta tables="acc_transactions_lines AS l" where="l.id_transaction = %d AND %s"|args:$t_id:$filtre_caisse :caisse=$mv_caisse}}
 		{{:assign remise=$s}}
 	{{/sql}}
 	{{:assign solde_apres="%d-%d"|math:$solde_avant:$remise}}
@@ -103,7 +107,7 @@
 	<div class="ecran"><button onclick="window.print()">Imprimer ou enregistrer en PDF</button> Les cadres gris ne s'impriment pas.</div>
 
 	<h1>Justificatif de dépôt {{$cfg.asso_nom}}</h1>
-	<p class="sous-titre">Dépôt de {{$remise}} XPF réalisé le {{$t_date|date:'d/m/Y'}} (référence {{$mv_ref}})</p>
+	<p class="sous-titre">Dépôt de {{:include file="_montant.html" v=$remise}} {{:include file="_devise.html"}} réalisé le {{$t_date|date:'d/m/Y'}} (référence {{$mv_ref}})</p>
 
 	<h2>Journal du compte caisse ({{$mv_caisse}})</h2>
 	{{if $meme_exercice}}
@@ -112,11 +116,11 @@
 		<p>Extrait du journal de caisse depuis le début de l'exercice{{if $p_id}} (le dépôt précédent, du {{$p_date|date:'d/m/Y'}}, appartient à l'exercice antérieur){{/if}}.</p>
 	{{/if}}
 	<table class="soldes">
-		<tr><td>Solde de caisse {{if $meme_exercice}}au {{$p_date|date:'d/m/Y'}}, après le dépôt précédent{{else}}en début de période{{/if}}</td><td class="num">{{$solde_debut}} XPF</td></tr>
-		<tr><td>Mouvements de la période</td><td class="num">{{$mouvements_periode}} XPF</td></tr>
-		<tr><td>Solde au {{$t_date|date:'d/m/Y'}} avant remise</td><td class="num">{{$solde_avant}} XPF</td></tr>
-		<tr><td>Montant de la remise</td><td class="num">{{$remise}} XPF</td></tr>
-		<tr class="total"><td>Solde de caisse après remise</td><td class="num">{{$solde_apres}} XPF</td></tr>
+		<tr><td>Solde de caisse {{if $meme_exercice}}au {{$p_date|date:'d/m/Y'}}, après le dépôt précédent{{else}}en début de période{{/if}}</td><td class="num">{{:include file="_montant.html" v=$solde_debut}} {{:include file="_devise.html"}}</td></tr>
+		<tr><td>Mouvements de la période</td><td class="num">{{:include file="_montant.html" v=$mouvements_periode}} {{:include file="_devise.html"}}</td></tr>
+		<tr><td>Solde au {{$t_date|date:'d/m/Y'}} avant remise</td><td class="num">{{:include file="_montant.html" v=$solde_avant}} {{:include file="_devise.html"}}</td></tr>
+		<tr><td>Montant de la remise</td><td class="num">{{:include file="_montant.html" v=$remise}} {{:include file="_devise.html"}}</td></tr>
+		<tr class="total"><td>Solde de caisse après remise</td><td class="num">{{:include file="_montant.html" v=$solde_apres}} {{:include file="_devise.html"}}</td></tr>
 	</table>
 
 	{{* Une partie par projet analytique ; les lignes sans projet en dernier *}}
@@ -142,15 +146,15 @@
 			<thead><tr><th>Date</th><th>Libellé</th><th class="num">Montant</th></tr></thead>
 			<tbody>
 			{{#sql select="date, libelle, montant" tables=$base_lignes :caisse=$mv_caisse where="projet = %d"|args:$g_projet order="date, id_t"}}
-				<tr><td>{{$date|date:'d/m/Y'}}</td><td>{{$libelle}}</td><td class="num">{{$montant}}</td></tr>
+				<tr><td>{{$date|date:'d/m/Y'}}</td><td>{{$libelle}}</td><td class="num">{{:include file="_montant.html" v=$montant}}</td></tr>
 			{{/sql}}
 			</tbody>
 			<tfoot>
 				{{if $g_sorties}}
-				<tr><td></td><td>Entrées</td><td class="num">{{$g_entrees}}</td></tr>
-				<tr><td></td><td>Sorties</td><td class="num">{{$g_sorties}}</td></tr>
+				<tr><td></td><td>Entrées</td><td class="num">{{:include file="_montant.html" v=$g_entrees}}</td></tr>
+				<tr><td></td><td>Sorties</td><td class="num">{{:include file="_montant.html" v=$g_sorties}}</td></tr>
 				{{/if}}
-				<tr class="total"><td></td><td>Solde du projet sur la période</td><td class="num">{{if $g_total > 0}}+{{/if}}{{$g_total}} XPF</td></tr>
+				<tr class="total"><td></td><td>Solde du projet sur la période</td><td class="num">{{if $g_total > 0}}+{{/if}}{{:include file="_montant.html" v=$g_total}} {{:include file="_devise.html"}}</td></tr>
 			</tfoot>
 		</table>
 	{{else}}

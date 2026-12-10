@@ -9,14 +9,32 @@
 		{{:error message="Le préfixe de référence est obligatoire."}}
 	{{/if}}
 
+	{{* Monnaie : 0 décimale (XPF…) ou 2 (euro…). Les montants sont stockés dans la plus petite unité,
+	   donc ce choix ne peut plus changer une fois des mouvements enregistrés. *}}
+	{{:assign decimales=0}}
+	{{if $_POST.decimales == 2}}{{:assign decimales=2}}{{/if}}
+	{{:assign decimales_actuelles=$module.config.decimales|intval}}
+	{{if $decimales != $decimales_actuelles && $module.table}}
+		{{#load type="mouvement" limit=1}}
+			{{:error message="Le nombre de décimales ne peut plus être modifié : des mouvements sont déjà enregistrés."}}
+		{{/load}}
+	{{/if}}
+	{{:assign facteur=1}}
+	{{if $decimales == 2}}{{:assign facteur=100}}{{/if}}
+
 	{{* Liste des coupures nettoyée : on ignore les lignes vides ou cochées « Supprimer », et on réindexe *}}
 	{{:assign var="coupures" value=null}}
 	{{:assign n=0}}
 	{{#foreach from=$_POST.coupures item="c"}}
-		{{:assign v=$c.valeur|intval t=$c.taille|intval}}
+		{{* Valeur saisie en unités (ex. 0.50) et enregistrée dans la plus petite unité (ex. 50) *}}
+		{{:assign v=0}}
+		{{if $c.valeur}}
+			{{:assign v="round(%f*%d)"|math:$c.valeur:$facteur}}
+		{{/if}}
+		{{:assign v=$v|intval t=$c.taille|intval}}
 		{{if $v > 0 && !$c.supprimer}}
 			{{if $t < 1}}
-				{{:error message="La taille de paquet de la coupure %d doit être d'au moins 1."|args:$v}}
+				{{:error message="La taille de paquet de la coupure %s doit être d'au moins 1."|args:$c.valeur}}
 			{{/if}}
 			{{:assign var="coupures.%d.valeur"|args:$n value=$v}}
 			{{:assign var="coupures.%d.taille"|args:$n value=$t}}
@@ -32,7 +50,7 @@
 		{{:error message="Il faut au moins une coupure."}}
 	{{/if}}
 
-	{{:save key="config" replace=true compte_caisse=$_POST.compte_caisse|trim compte_banque=$_POST.compte_banque|trim compte_manquant=$_POST.compte_manquant|trim compte_excedent=$_POST.compte_excedent|trim prefixe=$_POST.prefixe|trim coupures=$coupures asso_nom=$_POST.asso_nom|trim asso_adresse1=$_POST.asso_adresse1|trim asso_adresse2=$_POST.asso_adresse2|trim asso_email=$_POST.asso_email|trim asso_compte=$_POST.asso_compte|trim ville=$_POST.ville|trim}}
+	{{:save key="config" replace=true compte_caisse=$_POST.compte_caisse|trim compte_banque=$_POST.compte_banque|trim compte_manquant=$_POST.compte_manquant|trim compte_excedent=$_POST.compte_excedent|trim prefixe=$_POST.prefixe|trim decimales=$decimales devise=$_POST.devise|trim coupures=$coupures asso_nom=$_POST.asso_nom|trim asso_adresse1=$_POST.asso_adresse1|trim asso_adresse2=$_POST.asso_adresse2|trim asso_email=$_POST.asso_email|trim asso_compte=$_POST.asso_compte|trim ville=$_POST.ville|trim}}
 
 	{{:save type="audit" action="configuration" commentaire="Caisse %s, banque %s, manquant %s, excédent %s, préfixe %s"|args:$_POST.compte_caisse:$_POST.compte_banque:$_POST.compte_manquant:$_POST.compte_excedent:$_POST.prefixe par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
 
@@ -96,15 +114,32 @@
 	</fieldset>
 
 	<fieldset>
+		<legend>Monnaie</legend>
+		<dl>
+			<dt><label for="f_devise">Symbole</label></dt>
+			<dd><input type="text" name="devise" id="f_devise" value="{{if $cfg.devise}}{{$cfg.devise}}{{else}}XPF{{/if}}" size="6" required /> <span class="help">Ex. : XPF, €</span></dd>
+			<dt><label for="f_decimales">Décimales</label></dt>
+			<dd>
+				<select name="decimales" id="f_decimales">
+					<option value="0">Aucune (XPF, franc…)</option>
+					<option value="2"{{if $cfg.decimales == 2}} selected{{/if}}>2 décimales (euro…)</option>
+				</select>
+				<span class="help">À choisir avant la première saisie : ne peut plus changer ensuite. Enregistrez une fois après l'avoir modifié, puis saisissez les coupures avec leurs décimales (0.50, 0.20…).</span>
+			</dd>
+		</dl>
+	</fieldset>
+
+	<fieldset>
 		<legend>Coupures suivies</legend>
 		<p class="help">Une ligne par billet ou pièce, de la plus grande à la plus petite. Choisissez « Supprimer » pour retirer une ligne ; la dernière ligne sert à en ajouter une. Taille de paquet : nombre d'unités par paquet déposé à la banque.</p>
 		<table class="list">
-			<thead><tr><th>Valeur (XPF)</th><th>Type</th><th>Taille de paquet</th><th>Supprimer</th></tr></thead>
+			<thead><tr><th>Valeur</th><th>Type</th><th>Taille de paquet</th><th>Supprimer</th></tr></thead>
 			<tbody>
 			{{#foreach from=$cfg.coupures key="i" item="c"}}
 				{{if $c.valeur}}
 				<tr>
-					<td><input type="number" min="1" step="1" name="coupures[{{$i}}][valeur]" value="{{$c.valeur}}" /></td>
+					{{if $cfg.decimales == 2}}{{:assign v_aff="%d/100"|math:$c.valeur}}{{else}}{{:assign v_aff=$c.valeur}}{{/if}}
+					<td><input type="number" min="0.01" step="any" name="coupures[{{$i}}][valeur]" value="{{$v_aff}}" /></td>
 					<td>
 						<select name="coupures[{{$i}}][type]">
 							<option value="billet">Billet</option>
@@ -117,7 +152,7 @@
 				{{/if}}
 			{{/foreach}}
 				<tr>
-					<td><input type="number" min="1" step="1" name="coupures[nouvelle][valeur]" placeholder="Ajouter une coupure" /></td>
+					<td><input type="number" min="0.01" step="any" name="coupures[nouvelle][valeur]" placeholder="Ajouter une coupure" /></td>
 					<td>
 						<select name="coupures[nouvelle][type]">
 							<option value="billet">Billet</option>

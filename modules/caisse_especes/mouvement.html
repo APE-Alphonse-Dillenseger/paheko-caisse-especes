@@ -40,10 +40,16 @@
 		{{:error message="Ce mouvement n'a pas d'écriture à recréer."}}
 	{{/if}}
 	{{:assign date_fr=$mv_date|date:'d/m/Y'}}
-	{{if $mv_projet && $mv_sens != 'remise'}}
-		{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$mv_year type=$ecr_type date=$date_fr label=$mv_label amount=$mv_total debit=$ecr_debit credit=$ecr_credit id_project=$mv_projet reference=$mv_ref notes="Recréée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+	{{* Montant pour l'API Paheko : en unités de la monnaie, avec virgule décimale si besoin *}}
+	{{if $module.config.decimales == 2}}
+		{{:assign montant_api=$mv_total|money_raw}}
 	{{else}}
-		{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$mv_year type=$ecr_type date=$date_fr label=$mv_label amount=$mv_total debit=$ecr_debit credit=$ecr_credit reference=$mv_ref notes="Recréée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+		{{:assign montant_api=$mv_total}}
+	{{/if}}
+	{{if $mv_projet && $mv_sens != 'remise'}}
+		{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$mv_year type=$ecr_type date=$date_fr label=$mv_label amount=$montant_api debit=$ecr_debit credit=$ecr_credit id_project=$mv_projet reference=$mv_ref notes="Recréée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+	{{else}}
+		{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$mv_year type=$ecr_type date=$date_fr label=$mv_label amount=$montant_api debit=$ecr_debit credit=$ecr_credit reference=$mv_ref notes="Recréée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
 	{{/if}}
 	{{if $result.id}}
 		{{:save id=$mv_id statut="comptabilise" id_ecriture=$result.id erreur=null}}
@@ -81,7 +87,8 @@
 			{{/sql}}
 			{{:assign reste="%d+%d"|math:$stock:$inv}}
 			{{if $reste < 0}}
-				{{:error message="Impossible d'annuler : il n'y a plus assez de coupures de %s en caisse (%d disponibles)."|args:$valeur:$stock}}
+				{{if $module.config.decimales == 2}}{{:assign v_aff=$valeur|money_raw}}{{else}}{{:assign v_aff=$valeur}}{{/if}}
+				{{:error message="Impossible d'annuler : il n'y a plus assez de coupures de %s en caisse (%d disponibles)."|args:$v_aff:$stock}}
 			{{/if}}
 		{{/if}}
 	{{/foreach}}
@@ -100,13 +107,19 @@
 	{{* Écriture inverse (débit et crédit permutés), seulement si l'écriture d'origine existe *}}
 	{{:assign statut="sans_ecriture" id_ecriture=null erreur=null}}
 	{{if $avec_ecriture && $etat_ecriture == 'ok'}}
+		{{* Montant pour l'API Paheko : en unités de la monnaie, avec virgule décimale si besoin *}}
+		{{if $module.config.decimales == 2}}
+			{{:assign montant_api=$mv_total|money_raw}}
+		{{else}}
+			{{:assign montant_api=$mv_total}}
+		{{/if}}
 		{{:assign var="lignes" value=null}}
 		{{:assign var="lignes.0.account" value=$ecr_credit}}
-		{{:assign var="lignes.0.debit" value=$mv_total}}
+		{{:assign var="lignes.0.debit" value=$montant_api}}
 		{{:assign var="lignes.0.credit" value=0}}
 		{{:assign var="lignes.1.account" value=$ecr_debit}}
 		{{:assign var="lignes.1.debit" value=0}}
-		{{:assign var="lignes.1.credit" value=$mv_total}}
+		{{:assign var="lignes.1.credit" value=$montant_api}}
 		{{* Le projet analytique va sur la ligne du compte de produit ou de charge *}}
 		{{if $mv_projet && $mv_sens == 'entree'}}
 			{{:assign var="lignes.0.id_project" value=$mv_projet}}
@@ -161,7 +174,7 @@
 	<dt>Compte de caisse</dt><dd>{{$mv_caisse}}</dd>
 	{{if $mv_projet}}<dt>Projet analytique</dt><dd>{{#projects}}{{if $id == $mv_projet}}{{$code}} — {{$label}}{{/if}}{{/projects}}</dd>{{/if}}
 	{{if $mv_deposant}}<dt>Déposant</dt><dd>{{$mv_deposant}}</dd>{{/if}}
-	<dt>Montant net</dt><dd>{{$mv_net}} XPF</dd>
+	<dt>Montant net</dt><dd>{{:include file="_montant.html" v=$mv_net}} {{:include file="_devise.html"}}</dd>
 	<dt>Écriture</dt>
 	<dd>
 		{{if $mv_ecriture}}n°{{$mv_ecriture}}{{/if}}
@@ -190,13 +203,14 @@
 	<tbody>
 	{{#foreach from=$mv_detail key="valeur" item="n"}}
 		<tr>
-			<th class="num">{{$valeur}}</th>
+			<th class="num">{{:include file="_montant.html" v=$valeur}}</th>
 			<td class="num">{{if $n > 0}}+{{/if}}{{$n}}</td>
-			<td class="num">{{"%d*%d"|math:$valeur:$n}}</td>
+			{{:assign m_ligne="%d*%d"|math:$valeur:$n}}
+			<td class="num">{{:include file="_montant.html" v=$m_ligne}}</td>
 		</tr>
 	{{/foreach}}
 	</tbody>
-	<tfoot><tr><th>Net</th><td></td><td class="num"><strong>{{$mv_net}}</strong></td></tr></tfoot>
+	<tfoot><tr><th>Net</th><td></td><td class="num"><strong>{{:include file="_montant.html" v=$mv_net}}</strong></td></tr></tfoot>
 </table>
 
 {{if $mv_sens == 'remise'}}
