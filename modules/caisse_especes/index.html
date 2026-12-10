@@ -35,6 +35,11 @@
 {{:assign base="(SELECT CAST(j.key AS INTEGER) AS valeur, SUM(CAST(j.value AS INTEGER)) AS nb, %s AS taille FROM %s AS m, json_each(m.document, '$.detail') AS j WHERE json_extract(m.document, '$.type') = 'mouvement' GROUP BY j.key) AS s"|args:$expr_taille:$module.table}}
 
 <h2 class="ruler">État de la caisse</h2>
+{{#load type="controle" order="id DESC" limit=1}}
+	<p class="help">Dernier contrôle de caisse le {{$date|date:'d/m/Y'}} : {{if $net == 0}}aucun écart{{else}}écart de {{:include file="_montant.html" v=$net}} {{:include file="_devise.html"}}{{/if}}. <a href="{{$module.url}}controle.html">Faire un contrôle</a></p>
+{{else}}
+	<p class="help">Aucun contrôle de caisse enregistré. <a href="{{$module.url}}controle.html">Faire un contrôle</a></p>
+{{/load}}
 <table class="list">
 	<thead>
 		<tr>
@@ -81,7 +86,7 @@
 	<thead><tr><th>N°</th><th>Date</th><th>Sens</th><th>Libellé</th><th>Compte</th><th class="num">Net</th><th>Écriture</th><th>Cohérence compta</th></tr></thead>
 	<tbody>
 	{{#load type="mouvement" order="id DESC" limit=30}}
-		{{:assign m_ref=$ref_piece m_ecriture=$id_ecriture}}
+		{{:assign m_ref=$ref_piece m_ecriture=$id_ecriture m_id=$id m_numero=$numero}}
 		<tr>
 			<td><a href="{{$module.url}}mouvement.html?id={{$id}}">{{$numero}}</a></td>
 			<td>{{$date|date:'d/m/Y'}}</td>
@@ -106,9 +111,11 @@
 						<span class="ok">OK</span>
 					{{else}}
 						<span class="ko">Écriture n°{{$m_ecriture}} remplacée par une autre (pièce « {{$reference}} » au lieu de « {{$m_ref}} »)</span>
+						{{:include file="_audit_incoherence.html" ai_id=$m_id ai_numero=$m_numero ai_ecriture=$m_ecriture ai_etat="remplacee" ai_reference=$reference}}
 					{{/if}}
 				{{else}}
 					<span class="ko">Écriture n°{{$m_ecriture}} supprimée</span>
+					{{:include file="_audit_incoherence.html" ai_id=$m_id ai_numero=$m_numero ai_ecriture=$m_ecriture ai_etat="supprimee" ai_reference=""}}
 				{{/transactions}}
 			{{/if}}
 			</td>

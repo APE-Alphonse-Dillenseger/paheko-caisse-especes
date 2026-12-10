@@ -16,6 +16,7 @@ Développée par l'association des parents d'élèves de l'école Alphonse Dille
 - Fiche d'un mouvement : annulation par contre-passation, recréation d'une écriture supprimée, historique.
 - Contrôle de cohérence avec la comptabilité : écriture supprimée ou dont le numéro a été réutilisé.
 - Documents de remise en banque : bordereau de dépôt d'espèces et justificatif de fonds (journal du compte de caisse par projet analytique).
+- Contrôle de caisse : comptage par coupure, écart avec le stock théorique, écriture de régularisation.
 - Journal d'audit, purgeable par un administrateur de Paheko.
 
 ## Installation

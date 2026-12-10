@@ -1,5 +1,10 @@
 # Historique des versions
 
+## v2.5 — 10/12/2026
+
+- Contrôle de caisse : comptage par coupure, théorique révélé après saisie, mouvement « écart de contrôle » et écriture de régularisation (comptes d'écart de la configuration), historique des contrôles, dernier contrôle affiché dans l'état de la caisse.
+- Journal d'audit : les incohérences avec la comptabilité (écriture supprimée ou remplacée) y sont inscrites une fois, à leur détection.
+
 ## v2.4 — 10/12/2026
 
 - Monnaies à décimales (euro…) : symbole et nombre de décimales (0 ou 2) dans la configuration. Les montants sont comptés dans la plus petite unité de la monnaie (franc, centime), ce qui garde des calculs exacts en entiers. Les données existantes en XPF restent valables sans migration.

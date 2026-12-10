@@ -1,0 +1,15 @@
+{{* Inscrit au journal d'audit une incohérence entre un mouvement et la comptabilité, une seule fois par
+   mouvement, écriture et type d'incohérence. Paramètres : ai_id (document du mouvement), ai_numero,
+   ai_ecriture (numéro d'écriture attendu), ai_etat (supprimee | remplacee), ai_reference (pièce trouvée) *}}
+{{:assign ai_deja=0}}
+{{#load type="audit" where="$$.action = 'incoherence' AND $$.id_mouvement = :id AND $$.id_ecriture = :ecriture AND $$.etat = :etat" :id=$ai_id :ecriture=$ai_ecriture :etat=$ai_etat limit=1}}
+	{{:assign ai_deja=1}}
+{{/load}}
+{{if !$ai_deja}}
+	{{if $ai_etat == 'remplacee'}}
+		{{:assign ai_commentaire="Écriture n°%s remplacée par une autre (pièce « %s »)"|args:$ai_ecriture:$ai_reference}}
+	{{else}}
+		{{:assign ai_commentaire="Écriture n°%s supprimée dans la comptabilité"|args:$ai_ecriture}}
+	{{/if}}
+	{{:save type="audit" action="incoherence" id_mouvement=$ai_id numero=$ai_numero id_ecriture=$ai_ecriture etat=$ai_etat statut=$ai_etat commentaire=$ai_commentaire par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
+{{/if}}

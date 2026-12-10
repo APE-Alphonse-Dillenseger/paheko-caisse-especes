@@ -17,19 +17,32 @@
 	{{:assign avec_ecriture=1 ecr_type="EXPENSE" ecr_debit=$mv_compte ecr_credit=$mv_caisse}}
 {{elseif $mv_sens == 'remise'}}
 	{{:assign avec_ecriture=1 ecr_type="TRANSFER" ecr_debit=$mv_compte ecr_credit=$mv_caisse}}
+{{elseif $mv_sens == 'ecart' && $mv_compte}}
+	{{* Écart de contrôle : manquant (net négatif) en charge, excédent (net positif) en produit *}}
+	{{if $mv_net < 0}}
+		{{:assign avec_ecriture=1 ecr_type="EXPENSE" ecr_debit=$mv_compte ecr_credit=$mv_caisse}}
+	{{else}}
+		{{:assign avec_ecriture=1 ecr_type="REVENUE" ecr_debit=$mv_caisse ecr_credit=$mv_compte}}
+	{{/if}}
 {{/if}}
 
 {{* État de l'écriture liée : ok, absente, supprimee, remplacee *}}
-{{:assign etat_ecriture="absente"}}
+{{:assign etat_ecriture="absente" reference_trouvee=""}}
 {{if $mv_ecriture}}
 	{{:assign etat_ecriture="supprimee"}}
 	{{#transactions id=$mv_ecriture}}
 		{{if $reference == $mv_ref}}
 			{{:assign etat_ecriture="ok"}}
 		{{else}}
-			{{:assign etat_ecriture="remplacee"}}
+			{{:assign etat_ecriture="remplacee" reference_trouvee=$reference}}
 		{{/if}}
 	{{/transactions}}
+	{{* Une incohérence sur un mouvement non annulé est inscrite au journal d'audit (une seule fois) *}}
+	{{if !$mv_annule_par}}
+		{{if $etat_ecriture == 'supprimee' || $etat_ecriture == 'remplacee'}}
+			{{:include file="_audit_incoherence.html" ai_id=$mv_id ai_numero=$mv_numero ai_ecriture=$mv_ecriture ai_etat=$etat_ecriture ai_reference=$reference_trouvee}}
+		{{/if}}
+	{{/if}}
 {{/if}}
 
 {{* --------------------------------------------------------------------
