@@ -192,7 +192,23 @@
 		{{/if}}
 	{{/if}}
 
-	{{:save type="mouvement" numero=$numero ref_piece=$ref_piece date=$_POST.date sens=$sens label=$_POST.label|trim compte=$compte compte_id=$compte_id compte_libelle=$compte_libelle compte_caisse=$cfg.compte_caisse id_year=$_POST.id_year id_project=$_POST.id_project id_modele=$_POST.id_modele origine=$_POST.origine deposant=$_POST.deposant|trim detail=$detail total=$total net=$net statut=$statut id_ecriture=$id_ecriture erreur=$erreur code_http=$code saisi_par=$logged_user.id saisi_le=$now|date:'Y-m-d H:i:s' assign_new_id="new_id"}}
+	{{* Remise : l'identité de l'association et le type des coupures sont figés avec le mouvement, pour que le bordereau réimprimé plus tard soit identique *}}
+	{{:assign var="identite" value=null}}
+	{{:assign var="types_coupures" value=null}}
+	{{if $sens == 'remise'}}
+		{{:assign var="identite" asso_nom=$cfg.asso_nom asso_adresse1=$cfg.asso_adresse1 asso_adresse2=$cfg.asso_adresse2 asso_email=$cfg.asso_email asso_compte=$cfg.asso_compte}}
+		{{#foreach from=$cfg.coupures item="c"}}
+			{{if $c.valeur|intval > 0}}
+				{{if $c.type == 'piece'}}
+					{{:assign var="types_coupures.%d"|args:$c.valeur value="piece"}}
+				{{else}}
+					{{:assign var="types_coupures.%d"|args:$c.valeur value="billet"}}
+				{{/if}}
+			{{/if}}
+		{{/foreach}}
+	{{/if}}
+
+	{{:save type="mouvement" numero=$numero ref_piece=$ref_piece date=$_POST.date sens=$sens label=$_POST.label|trim compte=$compte compte_id=$compte_id compte_libelle=$compte_libelle compte_caisse=$cfg.compte_caisse id_year=$_POST.id_year id_project=$_POST.id_project id_modele=$_POST.id_modele origine=$_POST.origine deposant=$_POST.deposant|trim identite=$identite types_coupures=$types_coupures detail=$detail total=$total net=$net statut=$statut id_ecriture=$id_ecriture erreur=$erreur code_http=$code saisi_par=$logged_user.id saisi_le=$now|date:'Y-m-d H:i:s' assign_new_id="new_id"}}
 
 	{{:save type="audit" action="creation" id_mouvement=$new_id numero=$numero statut=$statut id_ecriture=$id_ecriture erreur=$erreur commentaire="%s %s : net %s"|args:$sens:$_POST.label:$net_aff par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
 

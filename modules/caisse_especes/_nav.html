@@ -1,4 +1,4 @@
-{{* Barre de navigation commune. Paramètre : current = tableau | saisie | modeles | audit *}}
+{{* Barre de navigation commune. Paramètre : current = tableau | saisie | controle | modeles | audit | config | aide *}}
 <nav class="tabs">
 	<ul>
 		<li{{if $current == 'tableau'}} class="current"{{/if}}><a href="{{$module.url}}">État de la caisse</a></li>
@@ -9,6 +9,7 @@
 		{{#restrict section="config" level="admin"}}
 		<li{{if $current == 'config'}} class="current"{{/if}}><a href="{{$module.url}}config.html">Configuration</a></li>
 		{{/restrict}}
+		<li{{if $current == 'aide'}} class="current"{{/if}}><a href="{{$module.url}}aide.html">Aide</a></li>
 	</ul>
 </nav>
 
