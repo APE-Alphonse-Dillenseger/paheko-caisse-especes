@@ -22,13 +22,14 @@
 
 	{{:assign sens=$_POST.sens}}
 	{{* Chaque sens a son propre sélecteur de compte natif Paheko ; il renvoie [id du compte => libellé] *}}
-	{{:assign prefixe_compte=null selection=null}}
+	{{* Comptes autorisés : produit (7) ou tiers (4) pour une entrée, charge (6) ou tiers (4) pour une sortie, banque (51) pour une remise *}}
+	{{:assign prefixe_compte=null prefixe_tiers=null selection=null}}
 	{{if $sens == 'entree'}}
-		{{:assign prefixe_compte="7%" selection=$_POST.compte_entree}}
+		{{:assign prefixe_compte="7%" prefixe_tiers="4%" selection=$_POST.compte_entree}}
 	{{elseif $sens == 'sortie'}}
-		{{:assign prefixe_compte="6%" selection=$_POST.compte_sortie}}
+		{{:assign prefixe_compte="6%" prefixe_tiers="4%" selection=$_POST.compte_sortie}}
 	{{elseif $sens == 'remise'}}
-		{{:assign prefixe_compte="51%" selection=$_POST.compte_remise}}
+		{{:assign prefixe_compte="51%" prefixe_tiers="51%" selection=$_POST.compte_remise}}
 		{{if $_POST.deposant|trim === ''}}
 			{{:error message="Indiquez le nom du déposant."}}
 		{{/if}}
@@ -49,8 +50,9 @@
 		{{if !$compte_id}}
 			{{:error message="Choisissez le compte de contrepartie."}}
 		{{/if}}
-		{{#sql select="a.code, a.label" tables="acc_accounts AS a" where="a.id = :id AND a.code LIKE :prefixe" :id=$compte_id :prefixe=$prefixe_compte}}
-			{{:assign compte=$code compte_libelle=$label}}
+		{{:assign compte_tiers=0}}
+		{{#sql select="a.code, a.label, CASE WHEN a.code LIKE '4%' THEN 1 ELSE 0 END AS tiers" tables="acc_accounts AS a" where="a.id = :id AND (a.code LIKE :prefixe OR a.code LIKE :prefixe_tiers)" :id=$compte_id :prefixe=$prefixe_compte :prefixe_tiers=$prefixe_tiers}}
+			{{:assign compte=$code compte_libelle=$label compte_tiers=$tiers}}
 		{{/sql}}
 		{{if !$compte}}
 			{{:error message="Le compte choisi ne correspond pas au sens du mouvement."}}
@@ -179,9 +181,24 @@
 
 	{{* Envoi direct en comptabilité, sauf pour l'ouverture et le change de monnaie *}}
 	{{:assign statut="sans_ecriture" id_ecriture=null erreur=null code=null}}
+	{{* Compte de tiers : pas d'analytique sur un compte de bilan *}}
+	{{:assign id_projet=$_POST.id_project}}
+	{{if $compte_tiers || $sens == 'remise'}}
+		{{:assign id_projet=null}}
+	{{/if}}
 	{{if $prefixe_compte}}
-		{{if $_POST.id_project && $sens != 'remise'}}
-			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type=$ecr_type date=$_POST.date|date:'d/m/Y' label=$_POST.label|trim amount=$montant_api debit=$ecr_debit credit=$ecr_credit id_project=$_POST.id_project reference=$ref_piece notes="Créée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+		{{if $compte_tiers}}
+			{{* Compte de tiers (classe 4) : écriture en saisie avancée, débit et crédit explicites *}}
+			{{:assign var="lignes" value=null}}
+			{{:assign var="lignes.0.account" value=$ecr_debit}}
+			{{:assign var="lignes.0.debit" value=$montant_api}}
+			{{:assign var="lignes.0.credit" value=0}}
+			{{:assign var="lignes.1.account" value=$ecr_credit}}
+			{{:assign var="lignes.1.debit" value=0}}
+			{{:assign var="lignes.1.credit" value=$montant_api}}
+			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type="ADVANCED" date=$_POST.date|date:'d/m/Y' label=$_POST.label|trim reference=$ref_piece lines=$lignes notes="Créée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+		{{elseif $id_projet}}
+			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type=$ecr_type date=$_POST.date|date:'d/m/Y' label=$_POST.label|trim amount=$montant_api debit=$ecr_debit credit=$ecr_credit id_project=$id_projet reference=$ref_piece notes="Créée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
 		{{else}}
 			{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$_POST.id_year type=$ecr_type date=$_POST.date|date:'d/m/Y' label=$_POST.label|trim amount=$montant_api debit=$ecr_debit credit=$ecr_credit reference=$ref_piece notes="Créée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
 		{{/if}}
@@ -208,7 +225,7 @@
 		{{/foreach}}
 	{{/if}}
 
-	{{:save type="mouvement" numero=$numero ref_piece=$ref_piece date=$_POST.date sens=$sens label=$_POST.label|trim compte=$compte compte_id=$compte_id compte_libelle=$compte_libelle compte_caisse=$cfg.compte_caisse id_year=$_POST.id_year id_project=$_POST.id_project id_modele=$_POST.id_modele origine=$_POST.origine deposant=$_POST.deposant|trim identite=$identite types_coupures=$types_coupures detail=$detail total=$total net=$net statut=$statut id_ecriture=$id_ecriture erreur=$erreur code_http=$code saisi_par=$logged_user.id saisi_le=$now|date:'Y-m-d H:i:s' assign_new_id="new_id"}}
+	{{:save type="mouvement" numero=$numero ref_piece=$ref_piece date=$_POST.date sens=$sens label=$_POST.label|trim compte=$compte compte_id=$compte_id compte_libelle=$compte_libelle compte_caisse=$cfg.compte_caisse id_year=$_POST.id_year id_project=$id_projet compte_tiers=$compte_tiers id_modele=$_POST.id_modele origine=$_POST.origine deposant=$_POST.deposant|trim identite=$identite types_coupures=$types_coupures detail=$detail total=$total net=$net statut=$statut id_ecriture=$id_ecriture erreur=$erreur code_http=$code saisi_par=$logged_user.id saisi_le=$now|date:'Y-m-d H:i:s' assign_new_id="new_id"}}
 
 	{{:save type="audit" action="creation" id_mouvement=$new_id numero=$numero statut=$statut id_ecriture=$id_ecriture erreur=$erreur commentaire="%s %s : net %s"|args:$sens:$_POST.label:$net_aff par=$logged_user.id le=$now|date:'Y-m-d H:i:s'}}
 
@@ -283,10 +300,10 @@
 
 		{{* Un sélecteur natif par sens, filtré sur les comptes autorisés ; seul celui du sens choisi est affiché *}}
 		<dl data-pour-sens="entree">
-			{{:input type="list" name="compte_entree" label="Compte de produit" target="!acc/charts/accounts/selector.php?codes=7*" default=$def_entree can_delete=true}}
+			{{:input type="list" name="compte_entree" label="Compte de produit ou de tiers" target="!acc/charts/accounts/selector.php?codes=7*|4*" default=$def_entree can_delete=true}}
 		</dl>
 		<dl data-pour-sens="sortie">
-			{{:input type="list" name="compte_sortie" label="Compte de charge" target="!acc/charts/accounts/selector.php?codes=6*" default=$def_sortie can_delete=true}}
+			{{:input type="list" name="compte_sortie" label="Compte de charge ou de tiers" target="!acc/charts/accounts/selector.php?codes=6*|4*" default=$def_sortie can_delete=true}}
 		</dl>
 		<dl data-pour-sens="remise">
 			{{:input type="list" name="compte_remise" label="Compte bancaire" target="!acc/charts/accounts/selector.php?codes=51*" default=$def_remise can_delete=true}}

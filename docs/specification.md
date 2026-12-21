@@ -44,8 +44,8 @@ La caisse n'est jamais saisie directement : son contenu se déduit de la somme d
 
 | Sens | Total net attendu | Écriture Paheko | Compte de contrepartie |
 | --- | --- | --- | --- |
-| Entrée | Positif | Recette : 530 / produit | Classe 7 |
-| Sortie | Négatif | Dépense : charge / 530 | Classe 6 |
+| Entrée | Positif | Recette : 530 / produit ; saisie avancée 530 / tiers pour un compte de classe 4 | Classe 7 ou 4 |
+| Sortie | Négatif | Dépense : charge / 530 ; saisie avancée tiers / 530 pour un compte de classe 4 | Classe 6 ou 4 |
 | Remise en banque | Négatif | Virement : banque / 530 | 51x (512A par défaut) ; déposant obligatoire |
 | Change de monnaie | Nul | Aucune | — |
 | Ouverture | Positif, entrées uniquement | Aucune | — ; seulement pour le premier mouvement |
@@ -61,7 +61,8 @@ Exemple de sortie avec monnaie rendue : achat de 300 payé avec un billet de 1 0
 - Seules les coupures présentes dans la configuration sont acceptées.
 - Une sortie, une remise, un change ou une annulation ne peut pas retirer plus d'unités d'une coupure qu'il n'y en a en caisse.
 - Chaque mouvement a un numéro propre (1, 2, 3…) et l'écriture porte la référence de pièce `<préfixe><numéro sur 5 chiffres>`.
-- Le projet analytique est porté par la ligne de produit ou de charge.
+- Le projet analytique est porté par la ligne de produit ou de charge. Il n'est jamais porté par un compte de tiers ni lors d'une remise (comptes de bilan).
+- Un compte de tiers (classe 4) permet de régler une dette en espèces (remboursement de l'avance d'un membre : 4681 / 530) ou d'encaisser une créance. L'écriture est alors passée en saisie avancée, débit et crédit explicites.
 - Un mouvement enregistré ne se modifie pas : une erreur se corrige par annulation (mouvement inverse daté du jour, motif obligatoire).
 - Le module détecte une écriture supprimée ou dont le numéro a été réutilisé (référence de pièce différente) et permet de la recréer.
 - Un modèle de saisie préremplit sens, compte, projet, origine et libellé (`{date}`, `{complement}`) ; modifier un modèle ne change pas les mouvements existants.
@@ -114,6 +115,7 @@ Limite assumée : un administrateur Paheko peut techniquement modifier les donn�
 
 | Date | Décision |
 | --- | --- |
+| 21/12/2026 | Comptes de tiers (classe 4) autorisés en entrée et en sortie, pour régler une dette ou encaisser une créance en espèces |
 | 10/12/2026 | Abandon de l'export CSV des mouvements et de la génération PDF directe : l'impression des pages suffit |
 | 10/12/2026 | Monnaies à décimales : montants comptés dans la plus petite unité de la monnaie, nombre de décimales en configuration (0 ou 2) |
 | 10/12/2026 | Documentation : une seule source dans le dépôt ; aide utilisateur et documentation technique publiées dans le wiki par une action |

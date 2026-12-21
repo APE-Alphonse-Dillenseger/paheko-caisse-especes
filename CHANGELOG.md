@@ -1,5 +1,9 @@
 # Historique des versions
 
+## v2.8 — 21/12/2026
+
+- Comptes de tiers (classe 4) autorisés en entrée et en sortie, dans la saisie et les modèles : remboursement en espèces de l'avance d'un membre, encaissement d'une créance. L'écriture est passée en saisie avancée (débit et crédit explicites), sans projet analytique ; la recréation et l'annulation reprennent le même compte.
+
 ## v2.7 — 10/12/2026
 
 - Onglet « Aide » dans le module, affichant `aide.md` ; lien de documentation (`doc_url`) vers le guide utilisateur du wiki.

@@ -25,6 +25,7 @@ Chaque document a un champ `type`.
 | `numero`, `ref_piece` | Numéro métier et référence portée par l'écriture |
 | `date`, `sens`, `label`, `origine` | `sens` : `entree`, `sortie`, `remise`, `monnaie`, `ouverture`, `annulation`, `ecart` |
 | `compte`, `compte_id`, `compte_libelle`, `compte_caisse` | Comptes au moment de la saisie |
+| `compte_tiers` | 1 si le compte de contrepartie est un compte de tiers (classe 4) : écriture en saisie avancée |
 | `id_year`, `id_project`, `id_modele` | Exercice, projet analytique, modèle utilisé |
 | `detail` | Objet `{valeur: net}` par coupure, positif quand la caisse augmente |
 | `net`, `total` | Net signé et valeur absolue (montant de l'écriture) |
