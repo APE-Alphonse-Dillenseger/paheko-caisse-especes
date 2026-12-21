@@ -11,14 +11,14 @@
 	{{* Compte choisi dans le sélecteur natif correspondant au sens *}}
 	{{:assign compte_id=null compte=null}}
 	{{if $_POST.sens == 'sortie'}}
-		{{:assign selection=$_POST.compte_sortie prefixe_compte="6%"}}
+		{{:assign selection=$_POST.compte_sortie prefixe_compte="6%" prefixe_tiers="4%"}}
 	{{else}}
-		{{:assign selection=$_POST.compte_entree prefixe_compte="7%"}}
+		{{:assign selection=$_POST.compte_entree prefixe_compte="7%" prefixe_tiers="4%"}}
 	{{/if}}
 	{{#foreach from=$selection key="id_selectionne"}}
 		{{:assign compte_id=$id_selectionne}}
 	{{/foreach}}
-	{{#sql select="code" tables="acc_accounts" where="id = :id AND code LIKE :prefixe" :id=$compte_id :prefixe=$prefixe_compte}}
+	{{#sql select="code" tables="acc_accounts" where="id = :id AND (code LIKE :prefixe OR code LIKE :prefixe_tiers)" :id=$compte_id :prefixe=$prefixe_compte :prefixe_tiers=$prefixe_tiers}}
 		{{:assign compte=$code}}
 	{{/sql}}
 	{{if !$compte}}
@@ -100,10 +100,10 @@
 			</dd>
 		</dl>
 		<dl data-pour-sens="entree">
-			{{:input type="list" name="compte_entree" label="Compte de produit" target="!acc/charts/accounts/selector.php?codes=7*" default=$def_entree can_delete=true}}
+			{{:input type="list" name="compte_entree" label="Compte de produit ou de tiers" target="!acc/charts/accounts/selector.php?codes=7*|4*" default=$def_entree can_delete=true}}
 		</dl>
 		<dl data-pour-sens="sortie">
-			{{:input type="list" name="compte_sortie" label="Compte de charge" target="!acc/charts/accounts/selector.php?codes=6*" default=$def_sortie can_delete=true}}
+			{{:input type="list" name="compte_sortie" label="Compte de charge ou de tiers" target="!acc/charts/accounts/selector.php?codes=6*|4*" default=$def_sortie can_delete=true}}
 		</dl>
 		<dl>
 			<dt><label for="f_projet">Projet analytique</label></dt>

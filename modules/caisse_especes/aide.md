@@ -14,11 +14,13 @@ Dans « Nouveau mouvement », choisissez d'abord un modèle s'il y en a un : la 
 
 | Sens | Quand l'utiliser | Écriture créée |
 | --- | --- | --- |
-| Entrée | Vente, participation, enveloppe reçue | Recette sur le compte de produit choisi |
-| Sortie | Dépense payée en espèces | Dépense sur le compte de charge choisi |
+| Entrée | Vente, participation, enveloppe reçue ; remboursement d'une somme due à l'association | Recette sur le compte de produit choisi, ou écriture sur le compte de tiers |
+| Sortie | Dépense payée en espèces ; remboursement d'une avance faite par un membre | Dépense sur le compte de charge choisi, ou écriture sur le compte de tiers |
 | Remise en banque | Dépôt d'espèces sur le compte bancaire | Virement de la caisse vers la banque |
 | Change de monnaie | Échange de coupures sans changement de montant | Aucune |
 | Ouverture | Contenu initial de la caisse, une seule fois | Aucune |
+
+Pour rembourser en espèces l'avance d'un membre, choisissez « Sortie » et le compte de tiers où l'avance a été enregistrée (par exemple 4681) : la dette est soldée et la caisse diminue. Le projet analytique n'est pas utilisé sur un compte de tiers.
 
 Pour chaque coupure, indiquez ce qui **entre** dans la caisse et ce qui en **sort**. Les colonnes « En caisse », « dont fond de caisse » et « Déposable » montrent le contenu actuel.
 

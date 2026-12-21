@@ -5,7 +5,7 @@
 {{:assign mv_id=null}}
 {{if $module.table}}
 	{{#load id=$_GET.id type="mouvement"}}
-		{{:assign mv_id=$id mv_numero=$numero mv_ref=$ref_piece mv_date=$date mv_sens=$sens mv_label=$label mv_compte=$compte mv_compte_libelle=$compte_libelle mv_caisse=$compte_caisse mv_year=$id_year mv_projet=$id_project mv_origine=$origine mv_deposant=$deposant mv_detail=$detail mv_total=$total mv_net=$net mv_statut=$statut mv_ecriture=$id_ecriture mv_erreur=$erreur mv_saisi_par=$saisi_par mv_saisi_le=$saisi_le mv_annule=$annule mv_annule_par=$annule_par mv_annule_par_id=$id_annule_par mv_id_annule=$id_annule}}
+		{{:assign mv_id=$id mv_numero=$numero mv_ref=$ref_piece mv_date=$date mv_sens=$sens mv_label=$label mv_compte=$compte mv_compte_libelle=$compte_libelle mv_caisse=$compte_caisse mv_year=$id_year mv_projet=$id_project mv_origine=$origine mv_deposant=$deposant mv_detail=$detail mv_total=$total mv_net=$net mv_statut=$statut mv_ecriture=$id_ecriture mv_erreur=$erreur mv_saisi_par=$saisi_par mv_saisi_le=$saisi_le mv_annule=$annule mv_annule_par=$annule_par mv_annule_par_id=$id_annule_par mv_id_annule=$id_annule mv_tiers=$compte_tiers}}
 	{{/load}}
 {{/if}}
 
@@ -59,7 +59,17 @@
 	{{else}}
 		{{:assign montant_api=$mv_total}}
 	{{/if}}
-	{{if $mv_projet && $mv_sens != 'remise'}}
+	{{if $mv_tiers}}
+		{{* Compte de tiers : écriture en saisie avancée, comme à la création *}}
+		{{:assign var="lignes" value=null}}
+		{{:assign var="lignes.0.account" value=$ecr_debit}}
+		{{:assign var="lignes.0.debit" value=$montant_api}}
+		{{:assign var="lignes.0.credit" value=0}}
+		{{:assign var="lignes.1.account" value=$ecr_credit}}
+		{{:assign var="lignes.1.debit" value=0}}
+		{{:assign var="lignes.1.credit" value=$montant_api}}
+		{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$mv_year type="ADVANCED" date=$date_fr label=$mv_label reference=$mv_ref lines=$lignes notes="Recréée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
+	{{elseif $mv_projet && $mv_sens != 'remise'}}
 		{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$mv_year type=$ecr_type date=$date_fr label=$mv_label amount=$montant_api debit=$ecr_debit credit=$ecr_credit id_project=$mv_projet reference=$mv_ref notes="Recréée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
 	{{else}}
 		{{:api method="POST" path="accounting/transaction" assign="result" assign_code="code" fail=false id_year=$mv_year type=$ecr_type date=$date_fr label=$mv_label amount=$montant_api debit=$ecr_debit credit=$ecr_credit reference=$mv_ref notes="Recréée par le module Caisse espèces. Ne pas supprimer : annuler le mouvement depuis le module."}}
